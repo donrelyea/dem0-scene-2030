@@ -3,11 +3,20 @@ import Metal
 
 enum ShaderLoader {
     static func makeLibrary(device: MTLDevice) throws -> MTLLibrary {
+        let options = MTLCompileOptions()
+        options.fastMathEnabled = false
+        if shaderDirectory() != nil {
+            do {
+                let source = try concatenatedSource()
+                return try device.makeLibrary(source: source, options: options)
+            } catch {
+                NSLog("Runtime Metal compile failed, falling back to metallib: \(error)")
+            }
+        }
         if let url = metallibURL(), let lib = try? device.makeLibrary(URL: url) {
             return lib
         }
-        let source = try concatenatedSource()
-        return try device.makeLibrary(source: source, options: nil)
+        throw NSError(domain: "dem0", code: 1, userInfo: [NSLocalizedDescriptionKey: "Metal shaders not found"])
     }
 
     static func metallibURL() -> URL? {

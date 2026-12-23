@@ -16,6 +16,8 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     private var pong: MTLTexture?
     private var usePingAsPrev = true
     private var textureSize: CGSize = .zero
+    private var needsFeedbackClear = true
+    private var lastScene: SceneKind = .hilbertTorus
 
     var preset: VisualizerPreset = .default
     var audio: BandLevels = .zero
@@ -85,6 +87,10 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         if sceneTexture == nil || textureSize != size {
             rebuildTextures(size: size)
         }
+        if preset.scene.scene != lastScene {
+            needsFeedbackClear = true
+            lastScene = preset.scene.scene
+        }
         guard
             let drawable = view.currentDrawable,
             let sceneTexture,
@@ -93,6 +99,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             let cmd = queue.makeCommandBuffer()
         else { return }
 
+        clearFeedbackIfNeeded(commandBuffer: cmd, ping: ping, pong: pong)
         encodeFrame(
             commandBuffer: cmd,
             sceneTexture: sceneTexture,
@@ -119,7 +126,13 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         self.audio = audio
         self.time = time
         let size = CGSize(width: width, height: height)
-        rebuildTextures(size: size)
+        if sceneTexture == nil || textureSize != size {
+            rebuildTextures(size: size)
+        }
+        if preset.scene.scene != lastScene {
+            needsFeedbackClear = true
+            lastScene = preset.scene.scene
+        }
         guard
             let sceneTexture,
             let ping,
@@ -134,9 +147,10 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             mipmapped: false
         )
         desc.usage = [.renderTarget, .shaderRead]
-        desc.storageMode = .managed
+        desc.storageMode = device.hasUnifiedMemory ? .shared : .managed
         guard let dest = device.makeTexture(descriptor: desc) else { return }
 
+        clearFeedbackIfNeeded(commandBuffer: cmd, ping: ping, pong: pong)
         encodeFrame(
             commandBuffer: cmd,
             sceneTexture: sceneTexture,
@@ -233,6 +247,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         ping = makeHDR(width: w, height: h)
         pong = makeHDR(width: w, height: h)
         usePingAsPrev = true
+        needsFeedbackClear = true
     }
 
     private func makeHDR(width: Int, height: Int) -> MTLTexture? {
@@ -245,5 +260,75 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         desc.usage = [.renderTarget, .shaderRead]
         desc.storageMode = .private
         return device.makeTexture(descriptor: desc)
+    }
+
+    private func clearFeedbackIfNeeded(commandBuffer: MTLCommandBuffer, ping: MTLTexture, pong: MTLTexture) {
+        guard needsFeedbackClear else { return }
+        for texture in [ping, pong] {
+            if let enc = commandBuffer.makeRenderCommandEncoder(descriptor: pass(texture, clear: true)) {
+                enc.endEncoding()
+            }
+        }
+        needsFeedbackClear = false
+        usePingAsPrev = true
+    }
+
+    /// Test helper: render `frames` of the current preset and return BGRA8 pixels.
+    func renderBGRAFrames(
+        width: Int,
+        height: Int,
+        frames: Int,
+        preset: VisualizerPreset,
+        audio: BandLevels
+    ) -> [UInt8] {
+        self.preset = preset
+        self.audio = audio
+        rebuildTextures(size: CGSize(width: width, height: height))
+        lastScene = preset.scene.scene
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        desc.usage = [.renderTarget, .shaderRead]
+        desc.storageMode = device.hasUnifiedMemory ? .shared : .managed
+        guard
+            let dest = device.makeTexture(descriptor: desc),
+            let sceneTexture,
+            let ping,
+            let pong
+        else { return [] }
+
+        for frame in 0..<max(frames, 1) {
+            guard let cmd = queue.makeCommandBuffer() else { return [] }
+            time = Float(frame) / 60
+            clearFeedbackIfNeeded(commandBuffer: cmd, ping: ping, pong: pong)
+            encodeFrame(
+                commandBuffer: cmd,
+                sceneTexture: sceneTexture,
+                ping: ping,
+                pong: pong,
+                destination: dest,
+                size: CGSize(width: width, height: height),
+                time: time
+            )
+            if dest.storageMode == .managed, let blit = cmd.makeBlitCommandEncoder() {
+                blit.synchronize(resource: dest)
+                blit.endEncoding()
+            }
+            cmd.commit()
+            cmd.waitUntilCompleted()
+            usePingAsPrev.toggle()
+        }
+
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        dest.getBytes(
+            &pixels,
+            bytesPerRow: width * 4,
+            from: MTLRegionMake2D(0, 0, width, height),
+            mipmapLevel: 0
+        )
+        return pixels
     }
 }

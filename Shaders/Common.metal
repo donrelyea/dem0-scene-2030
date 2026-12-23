@@ -164,8 +164,14 @@ static inline float3 pal(float t, constant SceneUniforms &u) {
     float l = dot(col, float3(0.2126, 0.7152, 0.0722));
     col = mix(float3(l), col, max(sat, 0.0));
     col = (col - 0.5) * max(uContrast(u), 0.05) + 0.5;
-    col = pow(max(col, 0.0), float3(1.0 / max(uGamma(u), 0.05)));
+    col = pow(max(col, float3(1e-5)), float3(1.0 / max(uGamma(u), 0.05)));
+    col = select(float3(0.0), col, isfinite(col));
     return clamp(col, 0.0, 1.0);
+}
+
+static inline float3 sanitizeRGB(float3 col) {
+    col = select(float3(0.0), col, isfinite(col));
+    return col;
 }
 
 static inline float sdTorus(float3 p, float2 t) {

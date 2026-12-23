@@ -1,6 +1,7 @@
 import SwiftUI
 import Metal
 import MetalKit
+import QuartzCore
 
 struct MetalViewport: NSViewRepresentable {
     @ObservedObject var model: AppModel
@@ -20,6 +21,12 @@ struct MetalViewport: NSViewRepresentable {
         view.isPaused = renderer == nil
         view.enableSetNeedsDisplay = renderer == nil
         view.clearColor = MTLClearColor(red: 0.02, green: 0.02, blue: 0.04, alpha: 1)
+        view.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        if let layer = view.layer as? CAMetalLayer {
+            layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+            layer.wantsExtendedDynamicRangeContent = false
+            layer.pixelFormat = .bgra8Unorm
+        }
         context.coordinator.renderer?.onFrame = { [weak model] fps in
             DispatchQueue.main.async {
                 model?.fps = fps

@@ -449,6 +449,7 @@ fragment float4 sceneFragment(
         else col = renderApollonian(ro, rd, u);
     }
 
+    col = sanitizeRGB(col);
     col = clamp(col, 0.0, 8.0);
     return float4(col, 1.0);
 }

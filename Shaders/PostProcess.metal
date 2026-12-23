@@ -25,9 +25,13 @@ fragment float4 feedbackFragment(
     float2 fuv = c + 0.5;
     float4 prev = prevTex.sample(s, fuv);
 
-    float persist = clamp(pFeedback(u), 0.0, 0.95);
-    float3 col = mix(scene.rgb, max(scene.rgb, prev.rgb * 0.98), persist);
-    col = mix(col, scene.rgb + prev.rgb * persist * 0.65, persist * 0.5);
+    float persist = clamp(pFeedback(u), 0.0, 0.92);
+    float3 sceneSafe = sanitizeRGB(scene.rgb);
+    float3 prevSafe = sanitizeRGB(prev.rgb);
+    prevSafe = clamp(prevSafe, 0.0, 1.5);
+    float3 decayed = prevSafe * (0.90 * persist);
+    float3 col = mix(sceneSafe, max(sceneSafe, decayed), persist);
+    col = sanitizeRGB(col);
     return float4(col, 1.0);
 }
 
@@ -68,10 +72,10 @@ fragment float4 postFragment(
     // Chromatic aberration
     float2 fromC = cuv - 0.5;
     float ca = pChromatic(u) * (0.008 + 0.02 * pOnset(u) * pGlitchTrigger(u));
-    float r = srcTex.sample(s, cuv + fromC * ca).r;
-    float g = srcTex.sample(s, cuv).g;
-    float b = srcTex.sample(s, cuv - fromC * ca).b;
-    float3 col = float3(r, g, b);
+    float3 sampleR = sanitizeRGB(srcTex.sample(s, cuv + fromC * ca).rgb);
+    float3 sampleG = sanitizeRGB(srcTex.sample(s, cuv).rgb);
+    float3 sampleB = sanitizeRGB(srcTex.sample(s, cuv - fromC * ca).rgb);
+    float3 col = float3(sampleR.r, sampleG.g, sampleB.b);
 
     // Cheap bloom
     if (pBloom(u) > 0.001) {
@@ -110,6 +114,7 @@ fragment float4 postFragment(
     float vig = smoothstep(0.95, 0.25, length(fromC) * (1.1 + pVignette(u)));
     col *= mix(1.0, vig, pVignette(u));
 
+    col = sanitizeRGB(col);
     col = clamp(col, 0.0, 1.0);
     return float4(col, 1.0);
 }
