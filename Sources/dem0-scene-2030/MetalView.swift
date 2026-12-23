@@ -1,4 +1,5 @@
 import SwiftUI
+import Metal
 import MetalKit
 
 struct MetalViewport: NSViewRepresentable {
@@ -10,13 +11,14 @@ struct MetalViewport: NSViewRepresentable {
 
     func makeNSView(context: Context) -> MTKView {
         let view = MTKView()
-        view.device = context.coordinator.renderer?.device
-        view.delegate = context.coordinator.renderer
+        let renderer = context.coordinator.renderer
+        view.device = renderer?.device ?? MTLCreateSystemDefaultDevice()
+        view.delegate = renderer
         view.framebufferOnly = true
         view.colorPixelFormat = .bgra8Unorm
         view.preferredFramesPerSecond = 60
-        view.isPaused = false
-        view.enableSetNeedsDisplay = false
+        view.isPaused = renderer == nil
+        view.enableSetNeedsDisplay = renderer == nil
         view.clearColor = MTLClearColor(red: 0.02, green: 0.02, blue: 0.04, alpha: 1)
         context.coordinator.renderer?.onFrame = { [weak model] fps in
             DispatchQueue.main.async {

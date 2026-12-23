@@ -11,22 +11,28 @@ enum ShaderLoader {
     }
 
     static func metallibURL() -> URL? {
+        let bundleURL = Bundle.main.bundleURL
         let candidates: [URL] = [
             Bundle.main.url(forResource: "default", withExtension: "metallib"),
             Bundle.main.resourceURL?.appendingPathComponent("default.metallib"),
-            Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/default.metallib"),
-            executableDirectory()?.appendingPathComponent("default.metallib")
+            bundleURL.appendingPathComponent("Contents/Resources/default.metallib"),
+            bundleURL.appendingPathComponent("default.metallib"),
+            executableDirectory()?.appendingPathComponent("default.metallib"),
+            executableDirectory()?.deletingLastPathComponent().appendingPathComponent("Resources/default.metallib")
         ].compactMap { $0 }
         return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     static func shaderDirectory() -> URL? {
         let fm = FileManager.default
+        let bundleURL = Bundle.main.bundleURL
         let candidates: [URL] = [
             Bundle.main.resourceURL?.appendingPathComponent("Shaders"),
-            Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/Shaders"),
+            bundleURL.appendingPathComponent("Contents/Resources/Shaders"),
+            bundleURL.appendingPathComponent("Shaders"),
             URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Shaders"),
             executableDirectory()?.appendingPathComponent("Shaders"),
+            executableDirectory()?.deletingLastPathComponent().appendingPathComponent("Resources/Shaders"),
             executableDirectory()?.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Shaders")
         ].compactMap { $0 }
         return candidates.first { fm.fileExists(atPath: $0.appendingPathComponent("Common.metal").path) }

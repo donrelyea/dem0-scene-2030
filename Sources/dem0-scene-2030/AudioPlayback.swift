@@ -26,14 +26,13 @@ final class AudioPlayback: ObservableObject {
     private var tapInstalled = false
 
     init() {
-        engine.attach(player)
         configureDemo()
         startMetering()
     }
 
     deinit {
         displayLinkTimer?.invalidate()
-        engine.stop()
+        tearDownGraph()
     }
 
     func load(url: URL) throws {
@@ -68,12 +67,12 @@ final class AudioPlayback: ObservableObject {
 
     func play() {
         if usingDemo {
-            if !engine.isRunning { try? engine.start() }
+            startEngineIfNeeded()
             isPlaying = true
             return
         }
-        guard let file else { return }
-        if !engine.isRunning { try? engine.start() }
+        guard let file, isAttached(player) else { return }
+        startEngineIfNeeded()
         if !player.isPlaying {
             schedule(from: seekFrame, file: file)
             player.play()
@@ -86,15 +85,19 @@ final class AudioPlayback: ObservableObject {
             isPlaying = false
             return
         }
-        player.pause()
-        isPlaying = false
-        if let nodeTime = player.lastRenderTime, let playerTime = player.playerTime(forNodeTime: nodeTime) {
-            seekFrame = playerTime.sampleTime + seekFrame
+        if isAttached(player) {
+            player.pause()
+            if let nodeTime = player.lastRenderTime, let playerTime = player.playerTime(forNodeTime: nodeTime) {
+                seekFrame = playerTime.sampleTime + seekFrame
+            }
         }
+        isPlaying = false
     }
 
     func stop() {
-        player.stop()
+        if isAttached(player) {
+            player.stop()
+        }
         isPlaying = false
         seekFrame = 0
         currentTime = 0
@@ -112,7 +115,7 @@ final class AudioPlayback: ObservableObject {
             demoTime = t
             return
         }
-        guard let file else { return }
+        guard let file, isAttached(player) else { return }
         let frame = AVAudioFramePosition(t * file.processingFormat.sampleRate)
         seekFrame = frame
         let wasPlaying = isPlaying
@@ -127,6 +130,10 @@ final class AudioPlayback: ObservableObject {
         analyzer.sensitivity = routing.sensitivity
         analyzer.smoothing = routing.smoothing
     }
+
+    /// Headless-safe snapshot used by smoke tests.
+    var isEngineRunning: Bool { engine.isRunning }
+    var attachedNodeCount: Int { engine.attachedNodes.count }
 
     private func configureDemo() {
         tearDownGraph()
@@ -159,10 +166,10 @@ final class AudioPlayback: ObservableObject {
             return noErr
         }
         sourceNode = node
-        engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: format)
+        safeAttach(node)
+        safeConnect(node, to: engine.mainMixerNode, format: format)
         installTap()
-        try? engine.start()
+        startEngineIfNeeded()
         waveform = WaveformPeaks.peaks(samples: demo.render(duration: 8), buckets: 640)
         duration = 8
         sampleRate = sr
@@ -171,36 +178,76 @@ final class AudioPlayback: ObservableObject {
     private func rewireFileGraph() {
         tearDownGraph()
         guard let file else { return }
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: file.processingFormat)
+        safeAttach(player)
+        safeConnect(player, to: engine.mainMixerNode, format: file.processingFormat)
         installTap()
-        try? engine.start()
+        startEngineIfNeeded()
     }
 
     private func tearDownGraph() {
-        engine.stop()
-        if tapInstalled {
-            engine.mainMixerNode.removeTap(onBus: 0)
-            tapInstalled = false
-        }
+        stopEngineIfNeeded()
+        removeTapIfNeeded()
         if let sourceNode {
-            engine.disconnectNodeOutput(sourceNode)
-            engine.detach(sourceNode)
+            safeDisconnectOutput(sourceNode)
+            safeDetach(sourceNode)
             self.sourceNode = nil
         }
-        engine.disconnectNodeOutput(player)
-        if engine.attachedNodes.contains(player) {
-            engine.detach(player)
-        }
+        safeDisconnectOutput(player)
+        safeDetach(player)
     }
 
     private func installTap() {
+        removeTapIfNeeded()
         let mixer = engine.mainMixerNode
+        guard isAttached(mixer) else { return }
         let format = mixer.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { return }
         mixer.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
             self?.analyze(buffer: buffer)
         }
         tapInstalled = true
+    }
+
+    private func removeTapIfNeeded() {
+        guard tapInstalled else { return }
+        if isAttached(engine.mainMixerNode) {
+            engine.mainMixerNode.removeTap(onBus: 0)
+        }
+        tapInstalled = false
+    }
+
+    private func startEngineIfNeeded() {
+        guard !engine.isRunning else { return }
+        try? engine.start()
+    }
+
+    private func stopEngineIfNeeded() {
+        guard engine.isRunning else { return }
+        engine.stop()
+    }
+
+    private func isAttached(_ node: AVAudioNode) -> Bool {
+        node.engine === engine
+    }
+
+    private func safeAttach(_ node: AVAudioNode) {
+        guard !isAttached(node) else { return }
+        engine.attach(node)
+    }
+
+    private func safeDetach(_ node: AVAudioNode) {
+        guard isAttached(node) else { return }
+        engine.detach(node)
+    }
+
+    private func safeDisconnectOutput(_ node: AVAudioNode) {
+        guard isAttached(node) else { return }
+        engine.disconnectNodeOutput(node)
+    }
+
+    private func safeConnect(_ node: AVAudioNode, to destination: AVAudioNode, format: AVAudioFormat?) {
+        guard isAttached(node), isAttached(destination) else { return }
+        engine.connect(node, to: destination, format: format)
     }
 
     private func analyze(buffer: AVAudioPCMBuffer) {
@@ -222,6 +269,7 @@ final class AudioPlayback: ObservableObject {
     }
 
     private func schedule(from frame: AVAudioFramePosition, file: AVAudioFile) {
+        guard isAttached(player) else { return }
         let remaining = file.length - frame
         guard remaining > 0 else {
             if loopEnabled {
@@ -235,7 +283,7 @@ final class AudioPlayback: ObservableObject {
         player.scheduleSegment(file, startingFrame: frame, frameCount: AVAudioFrameCount(remaining), at: nil) { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
-                if self.loopEnabled, self.isPlaying, let file = self.file {
+                if self.loopEnabled, self.isPlaying, let file = self.file, self.isAttached(self.player) {
                     self.seekFrame = 0
                     self.schedule(from: 0, file: file)
                     self.player.play()
@@ -261,7 +309,7 @@ final class AudioPlayback: ObservableObject {
             currentTime = demoTime
             return
         }
-        guard isPlaying, let nodeTime = player.lastRenderTime, let playerTime = player.playerTime(forNodeTime: nodeTime) else { return }
+        guard isPlaying, isAttached(player), let nodeTime = player.lastRenderTime, let playerTime = player.playerTime(forNodeTime: nodeTime) else { return }
         let frames = Double(playerTime.sampleTime + seekFrame)
         currentTime = sampleRate > 0 ? frames / sampleRate : 0
     }

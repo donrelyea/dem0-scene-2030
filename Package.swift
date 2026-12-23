@@ -45,6 +45,14 @@ let package = Package(
             swiftSettings: [
                 .unsafeFlags(["-swift-version", "5"])
             ]
+        ),
+        .testTarget(
+            name: "AppSmokeTests",
+            dependencies: ["dem0-scene-2030"],
+            path: "Tests/AppSmokeTests",
+            swiftSettings: [
+                .unsafeFlags(["-swift-version", "5"])
+            ]
         )
     ]
 )
