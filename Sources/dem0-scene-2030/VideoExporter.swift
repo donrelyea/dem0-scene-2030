@@ -104,7 +104,7 @@ final class VideoExporter: ObservableObject {
             AVVideoHeightKey: size.height,
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: settings.resolution == .uhd4k ? 40_000_000 : 16_000_000,
-                AVVideoProfileLevelKey: settings.codec == .h264 ? AVVideoProfileLevelH264HighAutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel
+                AVVideoProfileLevelKey: settings.codec == .h264 ? AVVideoProfileLevelH264HighAutoLevel : (kVTProfileLevel_HEVC_Main_AutoLevel as String)
             ]
         ]
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
@@ -239,9 +239,10 @@ final class VideoExporter: ObservableObject {
                     channels[1][i] = s
                 }
             }
+            let audioTimescale = CMTimeScale(Int(sampleRate.rounded()))
             var timing = CMSampleTimingInfo(
-                duration: CMTime(value: 1, timescale: CMTimeScale(sampleRate)),
-                presentationTimeStamp: CMTime(value: CMTimeValue(absolute), timescale: CMTimeScale(sampleRate)),
+                duration: CMTime(value: 1, timescale: audioTimescale),
+                presentationTimeStamp: CMTime(value: CMTimeValue(absolute), timescale: audioTimescale),
                 decodeTimeStamp: .invalid
             )
             var sampleBuffer: CMSampleBuffer?
