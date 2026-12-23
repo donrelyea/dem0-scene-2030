@@ -69,11 +69,11 @@ float3 renderHilbert(float3 ro, float3 rd, constant SceneUniforms &u) {
     float hitTrap = 0.0;
     bool hit = false;
     float3 p = ro;
-    for (int i = 0; i < 72; i++) {
+    for (int i = 0; i < 64; i++) {
         p = ro + rd * t;
         float d = hilbertTorusDE(p, u, trap);
         glowAcc += exp(-14.0 * abs(d)) * (0.014 + 0.02 * uGlow(u));
-        if (d < 0.0012 * (1.0 + t * 0.35)) {
+        if (d < 0.0015 * (1.0 + t * 0.4)) {
             hit = true;
             hitTrap = trap;
             break;
@@ -199,6 +199,18 @@ float mandelbulbDE(float3 pos, float power, thread float &trap) {
     return 0.5 * log(max(r, 1e-5)) * r / max(dr, 1e-5);
 }
 
+float3 tetraNormalMandelbulb(float3 p, float power) {
+    float e = 0.0018;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * mandelbulbDE(p + k.xyy * e, power, dummy) +
+        k.yyx * mandelbulbDE(p + k.yyx * e, power, dummy) +
+        k.yxy * mandelbulbDE(p + k.yxy * e, power, dummy) +
+        k.xxx * mandelbulbDE(p + k.xxx * e, power, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
+}
+
 float3 renderMandelbulb(float3 ro, float3 rd, constant SceneUniforms &u) {
     float power = clamp(uPower(u) + (uAudioBass(u) - 0.4) * 1.5 * uModWarp(u), 4.0, 12.0);
     float t = 0.0;
@@ -207,28 +219,22 @@ float3 renderMandelbulb(float3 ro, float3 rd, constant SceneUniforms &u) {
     float3 p = ro;
     bool hit = false;
     float hitTrap = 0.0;
-    for (int i = 0; i < 96; i++) {
+    for (int i = 0; i < 64; i++) {
         p = ro + rd * t;
         float d = mandelbulbDE(p, power, trap);
         glowAcc += exp(-12.0 * abs(d)) * 0.015;
-        if (d < 0.0012) {
+        if (d < 0.0015 * (1.0 + t * 0.4)) {
             hit = true;
             hitTrap = trap;
             break;
         }
-        t += max(d * 0.85, 0.003);
+        t += clamp(d * 0.85, 0.004, 0.32);
         if (t > 12.0) break;
     }
     float3 col = float3(0.005, 0.006, 0.012);
     if (hit) {
-        float e = 0.0015;
-        float dummy;
-        float3 n = normalize(float3(
-            mandelbulbDE(p + float3(e, 0, 0), power, dummy) - mandelbulbDE(p - float3(e, 0, 0), power, dummy),
-            mandelbulbDE(p + float3(0, e, 0), power, dummy) - mandelbulbDE(p - float3(0, e, 0), power, dummy),
-            mandelbulbDE(p + float3(0, 0, e), power, dummy) - mandelbulbDE(p - float3(0, 0, e), power, dummy)
-        ));
-        float ndl = clamp(dot(n, normalize(float3(0.5, 0.7, -0.4))), 0.0, 1.0);
+        float3 n = tetraNormalMandelbulb(p, power);
+        float ndl = clamp(dot(n, safeNormalize(float3(0.5, 0.7, -0.4), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
         float3 base = pal(hitTrap * 0.55 + 0.1 * uOnset(u), u);
         float fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 2.5);
         col = base * (0.15 + 0.85 * ndl) + pal(hitTrap + 0.3, u) * fres;
@@ -281,6 +287,18 @@ float ifsDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     return min(dBox, dEdge + 0.01);
 }
 
+float3 tetraNormalIFS(float3 p, constant SceneUniforms &u) {
+    float e = 0.0022;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * ifsDE(p + k.xyy * e, u, dummy) +
+        k.yyx * ifsDE(p + k.yyx * e, u, dummy) +
+        k.yxy * ifsDE(p + k.yxy * e, u, dummy) +
+        k.xxx * ifsDE(p + k.xxx * e, u, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
+}
+
 float3 renderIFS(float3 ro, float3 rd, constant SceneUniforms &u) {
     float t = 0.0;
     float trap = 0.0;
@@ -288,28 +306,22 @@ float3 renderIFS(float3 ro, float3 rd, constant SceneUniforms &u) {
     float3 p = ro;
     bool hit = false;
     float hitTrap = 0.0;
-    for (int i = 0; i < 80; i++) {
+    for (int i = 0; i < 60; i++) {
         p = ro + rd * t;
         float d = ifsDE(p, u, trap);
         glowAcc += exp(-22.0 * abs(d)) * 0.02;
-        if (d < 0.0014) {
+        if (d < 0.0015 * (1.0 + t * 0.4)) {
             hit = true;
             hitTrap = trap;
             break;
         }
-        t += max(d * 0.7, 0.004);
+        t += clamp(d * 0.7, 0.005, 0.34);
         if (t > 14.0) break;
     }
     float3 col = pal(0.0, u) * 0.03;
     if (hit) {
-        float e = 0.002;
-        float dummy;
-        float3 n = normalize(float3(
-            ifsDE(p + float3(e, 0, 0), u, dummy) - ifsDE(p - float3(e, 0, 0), u, dummy),
-            ifsDE(p + float3(0, e, 0), u, dummy) - ifsDE(p - float3(0, e, 0), u, dummy),
-            ifsDE(p + float3(0, 0, e), u, dummy) - ifsDE(p - float3(0, 0, e), u, dummy)
-        ));
-        float ndl = clamp(dot(n, normalize(float3(0.2, 0.9, 0.3))), 0.0, 1.0);
+        float3 n = tetraNormalIFS(p, u);
+        float ndl = clamp(dot(n, safeNormalize(float3(0.2, 0.9, 0.3), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
         col = pal(hitTrap * 2.0, u) * (0.2 + 0.8 * ndl);
         col += pal(0.5, u) * pow(1.0 - ndl, 2.0) * (0.4 + uGlow(u));
     }
@@ -338,6 +350,18 @@ float apollonianDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     return 0.25 * abs(p.y) / max(scale, 1e-4);
 }
 
+float3 tetraNormalApollonian(float3 p, constant SceneUniforms &u) {
+    float e = 0.002;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * apollonianDE(p + k.xyy * e, u, dummy) +
+        k.yyx * apollonianDE(p + k.yyx * e, u, dummy) +
+        k.yxy * apollonianDE(p + k.yxy * e, u, dummy) +
+        k.xxx * apollonianDE(p + k.xxx * e, u, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
+}
+
 float3 renderApollonian(float3 ro, float3 rd, constant SceneUniforms &u) {
     float t = 0.0;
     float trap = 0.0;
@@ -345,28 +369,22 @@ float3 renderApollonian(float3 ro, float3 rd, constant SceneUniforms &u) {
     float3 p = ro;
     bool hit = false;
     float hitTrap = 0.0;
-    for (int i = 0; i < 90; i++) {
+    for (int i = 0; i < 64; i++) {
         p = ro + rd * t;
         float d = apollonianDE(p, u, trap);
         glowAcc += exp(-16.0 * abs(d)) * 0.012;
-        if (d < 0.001) {
+        if (d < 0.0015 * (1.0 + t * 0.4)) {
             hit = true;
             hitTrap = trap;
             break;
         }
-        t += max(d * 0.8, 0.0035);
+        t += clamp(d * 0.8, 0.0045, 0.36);
         if (t > 16.0) break;
     }
     float3 col = pal(0.08, u) * 0.04;
     if (hit) {
-        float e = 0.0018;
-        float dummy;
-        float3 n = normalize(float3(
-            apollonianDE(p + float3(e, 0, 0), u, dummy) - apollonianDE(p - float3(e, 0, 0), u, dummy),
-            apollonianDE(p + float3(0, e, 0), u, dummy) - apollonianDE(p - float3(0, e, 0), u, dummy),
-            apollonianDE(p + float3(0, 0, e), u, dummy) - apollonianDE(p - float3(0, 0, e), u, dummy)
-        ));
-        float ndl = clamp(dot(n, normalize(float3(-0.4, 0.6, 0.5))), 0.0, 1.0);
+        float3 n = tetraNormalApollonian(p, u);
+        float ndl = clamp(dot(n, safeNormalize(float3(-0.4, 0.6, 0.5), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
         col = pal(hitTrap * 0.8 + t * 0.02, u) * (0.18 + 0.82 * ndl);
         col += pal(0.75, u) * uGlow(u) * 0.25;
     }

@@ -67,7 +67,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-        rebuildTextures(size: size)
+        rebuildTextures(size: internalRenderSize(for: size))
     }
 
     func draw(in view: MTKView) {
@@ -83,7 +83,8 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             onFrame?(fps)
         }
 
-        let size = view.drawableSize
+        let drawableSize = view.drawableSize
+        let size = internalRenderSize(for: drawableSize)
         if sceneTexture == nil || textureSize != size {
             rebuildTextures(size: size)
         }
@@ -106,7 +107,8 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             ping: ping,
             pong: pong,
             destination: drawable.texture,
-            size: size,
+            sceneSize: size,
+            outputSize: drawableSize,
             time: time
         )
         cmd.present(drawable)
@@ -157,7 +159,8 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             ping: ping,
             pong: pong,
             destination: dest,
-            size: size,
+            sceneSize: size,
+            outputSize: size,
             time: time
         )
         if dest.storageMode == .managed, let blit = cmd.makeBlitCommandEncoder() {
@@ -186,17 +189,18 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         ping: MTLTexture,
         pong: MTLTexture,
         destination: MTLTexture,
-        size: CGSize,
+        sceneSize: CGSize,
+        outputSize: CGSize,
         time: Float
     ) {
         var sceneU = SceneUniforms.make(
-            size: SIMD2(Float(size.width), Float(size.height)),
+            size: SIMD2(Float(sceneSize.width), Float(sceneSize.height)),
             time: time,
             preset: preset,
             audio: audio
         )
         var postU = PostUniforms.make(
-            size: SIMD2(Float(size.width), Float(size.height)),
+            size: SIMD2(Float(outputSize.width), Float(outputSize.height)),
             time: time,
             preset: preset,
             audio: audio
@@ -237,6 +241,14 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         desc.colorAttachments[0].storeAction = .store
         desc.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         return desc
+    }
+
+    private func internalRenderSize(for drawable: CGSize) -> CGSize {
+        let longest = max(drawable.width, drawable.height, 1)
+        let scale = min(1.0, max(0.5, 1152.0 / longest))
+        let width = max(Int((drawable.width * scale).rounded()), 1)
+        let height = max(Int((drawable.height * scale).rounded()), 1)
+        return CGSize(width: width, height: height)
     }
 
     private func rebuildTextures(size: CGSize) {
@@ -310,7 +322,8 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
                 ping: ping,
                 pong: pong,
                 destination: dest,
-                size: CGSize(width: width, height: height),
+                sceneSize: CGSize(width: width, height: height),
+                outputSize: CGSize(width: width, height: height),
                 time: time
             )
             if dest.storageMode == .managed, let blit = cmd.makeBlitCommandEncoder() {

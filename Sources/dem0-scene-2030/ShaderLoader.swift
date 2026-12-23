@@ -4,7 +4,7 @@ import Metal
 enum ShaderLoader {
     static func makeLibrary(device: MTLDevice) throws -> MTLLibrary {
         let options = MTLCompileOptions()
-        options.fastMathEnabled = false
+        options.fastMathEnabled = true
         if shaderDirectory() != nil {
             do {
                 let source = try concatenatedSource()
