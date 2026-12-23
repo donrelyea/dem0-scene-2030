@@ -78,6 +78,40 @@ struct BandMeters: View {
     }
 }
 
+struct LoudnessMeter: View {
+    let levels: BandLevels
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("LOUDNESS")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundColor(Theme.muted)
+                Spacer()
+                Text(String(format: "%.1f dB", levels.dBFS))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundColor(Theme.amber)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 3).fill(Color.white.opacity(0.06))
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(Theme.amber)
+                        .frame(width: geo.size.width * CGFloat(levels.loudnessNormalized))
+                }
+            }
+            .frame(height: 10)
+            HStack {
+                Text("-60 dB")
+                Spacer()
+                Text("0 dB")
+            }
+            .font(.system(size: 9, design: .monospaced))
+            .foregroundColor(Theme.muted)
+        }
+    }
+}
+
 struct GradientStrip: View {
     let palette: CosinePalette
 

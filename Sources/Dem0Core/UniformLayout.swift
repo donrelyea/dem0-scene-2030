@@ -59,6 +59,7 @@ public struct SceneUniforms {
         preset: VisualizerPreset,
         audio: BandLevels
     ) -> SceneUniforms {
+        let preset = preset.applyingAudioRoutes(audio)
         let p = preset.palette
         let s = preset.scene
         let m = preset.modulation
@@ -116,6 +117,7 @@ public struct PostUniforms {
         preset: VisualizerPreset,
         audio: BandLevels
     ) -> PostUniforms {
+        let preset = preset.applyingAudioRoutes(audio)
         let g = preset.glitch
         return PostUniforms(
             row0: SIMD4(size.x, size.y, time, g.feedback),

@@ -136,6 +136,7 @@ struct InspectorView: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(text: "5-Band Meters")
             BandMeters(levels: model.audio.levels)
+            LoudnessMeter(levels: model.audio.levels)
             Text("Onset \(Dem0Format.percent(model.audio.levels.onset))   RMS \(Dem0Format.percent(model.audio.levels.rms))")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(Theme.muted)
@@ -148,11 +149,85 @@ struct InspectorView: View {
             DarkSlider(title: "Glitch Trigger", value: $model.preset.modulation.glitchTrigger)
             DarkSlider(title: "Sensitivity", value: $model.preset.modulation.sensitivity, range: 0.2...2.5)
             DarkSlider(title: "Smoothing", value: $model.preset.modulation.smoothing)
+            SectionLabel(text: "Parameter Modulation Matrix")
+            HStack {
+                Button("+ Add Route") {
+                    model.preset.audioRoutes.append(ParameterRoute())
+                }
+                .buttonStyle(ChromeButtonStyle())
+                Button("+ Mandelbulb dB Duck") {
+                    model.preset.audioRoutes.append(.mandelbulbDBDuck())
+                }
+                .buttonStyle(ChromeButtonStyle())
+            }
+            ForEach($model.preset.audioRoutes) { $route in
+                routeEditor($route)
+            }
             Button("Use Demo Pulse") {
                 model.audio.useDemo()
             }
             .buttonStyle(ChromeButtonStyle())
         }
+    }
+
+    private func routeEditor(_ route: Binding<ParameterRoute>) -> some View {
+        let live = model.preset.modulatedValue(for: route.wrappedValue.target, levels: model.audio.levels)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Toggle("Enabled", isOn: route.enabled)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(Theme.text)
+                Spacer()
+                Button("Delete") {
+                    model.preset.audioRoutes.removeAll { $0.id == route.wrappedValue.id }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(Theme.magenta)
+            }
+            Picker("Source", selection: route.source) {
+                ForEach(ModulationSource.allCases) { source in
+                    Text(source.title).tag(source)
+                }
+            }
+            .pickerStyle(.menu)
+            Picker("Target", selection: route.target) {
+                ForEach(ModulationTarget.allCases) { target in
+                    Text(target.title).tag(target)
+                }
+            }
+            .pickerStyle(.menu)
+            .onChange(of: route.wrappedValue.target) { newTarget in
+                var next = route.wrappedValue
+                next.minValue = newTarget.defaultRange.lowerBound
+                next.maxValue = newTarget.defaultRange.upperBound
+                route.wrappedValue = next
+            }
+            Toggle("Invert (Loud ↓ / Quiet ↑)", isOn: route.invert)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(Theme.text)
+            DarkSlider(title: "Amount", value: route.amount)
+            DarkSlider(
+                title: "Min",
+                value: route.minValue,
+                range: route.wrappedValue.target.defaultRange,
+                digits: route.wrappedValue.target == .mandelbulbPower ? 1 : 2
+            )
+            DarkSlider(
+                title: "Max",
+                value: route.maxValue,
+                range: route.wrappedValue.target.defaultRange,
+                digits: route.wrappedValue.target == .mandelbulbPower ? 1 : 2
+            )
+            Text("Live \(route.wrappedValue.target.title) \(Dem0Format.fixed(live, digits: 2))")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(Theme.cyan)
+        }
+        .padding(8)
+        .background(Theme.panelAlt)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 
     private var glitchTab: some View {

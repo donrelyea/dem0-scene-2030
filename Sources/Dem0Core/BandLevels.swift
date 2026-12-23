@@ -37,6 +37,17 @@ public struct BandLevels: Equatable, Codable, Sendable {
         (sub + bass + mid + highMid + air) / 5
     }
 
+    /// Track loudness in dBFS, derived from RMS and clamped to `-60...0`.
+    public var dBFS: Float {
+        let db = 20 * log10(max(rms, 1e-6))
+        return min(0, max(-60, db))
+    }
+
+    /// `0` at `-60 dBFS`, `1` at `0 dBFS`.
+    public var loudnessNormalized: Float {
+        clamp01((dBFS + 60) / 60)
+    }
+
     public var isFiniteAndBounded: Bool {
         values.allSatisfy { isFiniteBounded($0) }
             && isFiniteBounded(onset)

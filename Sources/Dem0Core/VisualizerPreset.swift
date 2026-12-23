@@ -161,6 +161,7 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
     public var modulation: ModulationRouting
     public var glitch: GlitchParameters
     public var aspect: ExportAspect
+    public var audioRoutes: [ParameterRoute]
 
     public init(
         name: String = "Default",
@@ -169,7 +170,8 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
         palettePreset: PalettePreset? = .cyberCyanMagenta,
         modulation: ModulationRouting = ModulationRouting(),
         glitch: GlitchParameters = GlitchParameters(),
-        aspect: ExportAspect = .widescreen
+        aspect: ExportAspect = .widescreen,
+        audioRoutes: [ParameterRoute] = []
     ) {
         self.name = name
         self.scene = scene
@@ -178,6 +180,92 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
         self.modulation = modulation
         self.glitch = glitch
         self.aspect = aspect
+        self.audioRoutes = audioRoutes
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, scene, palette, palettePreset, modulation, glitch, aspect, audioRoutes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        scene = try container.decode(SceneParameters.self, forKey: .scene)
+        palette = try container.decode(CosinePalette.self, forKey: .palette)
+        palettePreset = try container.decodeIfPresent(PalettePreset.self, forKey: .palettePreset)
+        modulation = try container.decode(ModulationRouting.self, forKey: .modulation)
+        glitch = try container.decode(GlitchParameters.self, forKey: .glitch)
+        aspect = try container.decode(ExportAspect.self, forKey: .aspect)
+        audioRoutes = try container.decodeIfPresent([ParameterRoute].self, forKey: .audioRoutes) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encode(scene, forKey: .scene)
+        try container.encode(palette, forKey: .palette)
+        try container.encodeIfPresent(palettePreset, forKey: .palettePreset)
+        try container.encode(modulation, forKey: .modulation)
+        try container.encode(glitch, forKey: .glitch)
+        try container.encode(aspect, forKey: .aspect)
+        try container.encode(audioRoutes, forKey: .audioRoutes)
+    }
+
+    public func applyingAudioRoutes(_ levels: BandLevels) -> VisualizerPreset {
+        var next = self
+        for route in audioRoutes where route.enabled {
+            switch route.target {
+            case .mandelbulbPower:
+                next.scene.mandelbulbPower = route.evaluate(base: next.scene.mandelbulbPower, levels: levels)
+            case .cameraSpeed:
+                next.scene.cameraSpeed = route.evaluate(base: next.scene.cameraSpeed, levels: levels)
+            case .warpFold:
+                next.scene.warpFold = route.evaluate(base: next.scene.warpFold, levels: levels)
+            case .pulsateZoom:
+                next.scene.pulsateZoom = route.evaluate(base: next.scene.pulsateZoom, levels: levels)
+            case .glow:
+                next.scene.glow = route.evaluate(base: next.scene.glow, levels: levels)
+            case .foldRecursion:
+                next.scene.foldRecursion = route.evaluate(base: next.scene.foldRecursion, levels: levels)
+            case .tubeRadius:
+                next.scene.tubeRadius = route.evaluate(base: next.scene.tubeRadius, levels: levels)
+            case .twist:
+                next.scene.twist = route.evaluate(base: next.scene.twist, levels: levels)
+            case .paletteCycleSpeed:
+                next.palette.cycleSpeed = route.evaluate(base: next.palette.cycleSpeed, levels: levels)
+            case .palettePhaseOffset:
+                next.palette.phaseOffset = route.evaluate(base: next.palette.phaseOffset, levels: levels)
+            case .feedback:
+                next.glitch.feedback = route.evaluate(base: next.glitch.feedback, levels: levels)
+            case .chromatic:
+                next.glitch.chromatic = route.evaluate(base: next.glitch.chromatic, levels: levels)
+            case .vhsTear:
+                next.glitch.vhsTear = route.evaluate(base: next.glitch.vhsTear, levels: levels)
+            case .blockDisplace:
+                next.glitch.blockDisplace = route.evaluate(base: next.glitch.blockDisplace, levels: levels)
+            }
+        }
+        return next
+    }
+
+    public func modulatedValue(for target: ModulationTarget, levels: BandLevels) -> Float {
+        let applied = applyingAudioRoutes(levels)
+        switch target {
+        case .mandelbulbPower: return applied.scene.mandelbulbPower
+        case .cameraSpeed: return applied.scene.cameraSpeed
+        case .warpFold: return applied.scene.warpFold
+        case .pulsateZoom: return applied.scene.pulsateZoom
+        case .glow: return applied.scene.glow
+        case .foldRecursion: return applied.scene.foldRecursion
+        case .tubeRadius: return applied.scene.tubeRadius
+        case .twist: return applied.scene.twist
+        case .paletteCycleSpeed: return applied.palette.cycleSpeed
+        case .palettePhaseOffset: return applied.palette.phaseOffset
+        case .feedback: return applied.glitch.feedback
+        case .chromatic: return applied.glitch.chromatic
+        case .vhsTear: return applied.glitch.vhsTear
+        case .blockDisplace: return applied.glitch.blockDisplace
+        }
     }
 
     public static let `default` = VisualizerPreset()

@@ -18,6 +18,8 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     private var textureSize: CGSize = .zero
     private var needsFeedbackClear = true
     private var lastScene: SceneKind = .hilbertTorus
+    private var offscreenDestTexture: MTLTexture?
+    private var offscreenDestSize: CGSize = .zero
 
     var preset: VisualizerPreset = .default
     var audio: BandLevels = .zero
@@ -116,6 +118,11 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         usePingAsPrev.toggle()
     }
 
+    /// Call once at the start of an export so feedback trails accumulate across frames.
+    func beginOffscreenExport() {
+        needsFeedbackClear = true
+    }
+
     func renderOffscreen(
         width: Int,
         height: Int,
@@ -124,24 +131,63 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         audio: BandLevels,
         into pixelBuffer: CVPixelBuffer
     ) {
-        self.preset = preset
-        self.audio = audio
-        self.time = time
-        let size = CGSize(width: width, height: height)
-        if sceneTexture == nil || textureSize != size {
-            rebuildTextures(size: size)
-        }
-        if preset.scene.scene != lastScene {
-            needsFeedbackClear = true
-            lastScene = preset.scene.scene
-        }
-        guard
-            let sceneTexture,
-            let ping,
-            let pong,
-            let cmd = queue.makeCommandBuffer()
-        else { return }
+        autoreleasepool {
+            self.preset = preset
+            self.audio = audio
+            self.time = time
+            let size = CGSize(width: width, height: height)
+            if sceneTexture == nil || textureSize != size {
+                rebuildTextures(size: size)
+            }
+            if preset.scene.scene != lastScene {
+                needsFeedbackClear = true
+                lastScene = preset.scene.scene
+            }
+            guard
+                let sceneTexture,
+                let ping,
+                let pong,
+                let cmd = queue.makeCommandBuffer(),
+                let dest = cachedOffscreenDest(width: width, height: height)
+            else { return }
 
+            clearFeedbackIfNeeded(commandBuffer: cmd, ping: ping, pong: pong)
+            encodeFrame(
+                commandBuffer: cmd,
+                sceneTexture: sceneTexture,
+                ping: ping,
+                pong: pong,
+                destination: dest,
+                sceneSize: size,
+                outputSize: size,
+                time: time
+            )
+            if dest.storageMode == .managed, let blit = cmd.makeBlitCommandEncoder() {
+                blit.synchronize(resource: dest)
+                blit.endEncoding()
+            }
+            cmd.commit()
+            cmd.waitUntilCompleted()
+            usePingAsPrev.toggle()
+
+            CVPixelBufferLockBaseAddress(pixelBuffer, [])
+            defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+            guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return }
+            let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+            dest.getBytes(
+                base,
+                bytesPerRow: bytesPerRow,
+                from: MTLRegionMake2D(0, 0, width, height),
+                mipmapLevel: 0
+            )
+        }
+    }
+
+    private func cachedOffscreenDest(width: Int, height: Int) -> MTLTexture? {
+        let size = CGSize(width: width, height: height)
+        if let offscreenDestTexture, offscreenDestSize == size {
+            return offscreenDestTexture
+        }
         let desc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm,
             width: width,
@@ -150,37 +196,10 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         )
         desc.usage = [.renderTarget, .shaderRead]
         desc.storageMode = device.hasUnifiedMemory ? .shared : .managed
-        guard let dest = device.makeTexture(descriptor: desc) else { return }
-
-        clearFeedbackIfNeeded(commandBuffer: cmd, ping: ping, pong: pong)
-        encodeFrame(
-            commandBuffer: cmd,
-            sceneTexture: sceneTexture,
-            ping: ping,
-            pong: pong,
-            destination: dest,
-            sceneSize: size,
-            outputSize: size,
-            time: time
-        )
-        if dest.storageMode == .managed, let blit = cmd.makeBlitCommandEncoder() {
-            blit.synchronize(resource: dest)
-            blit.endEncoding()
-        }
-        cmd.commit()
-        cmd.waitUntilCompleted()
-        usePingAsPrev.toggle()
-
-        CVPixelBufferLockBaseAddress(pixelBuffer, [])
-        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
-        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return }
-        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
-        dest.getBytes(
-            base,
-            bytesPerRow: bytesPerRow,
-            from: MTLRegionMake2D(0, 0, width, height),
-            mipmapLevel: 0
-        )
+        let texture = device.makeTexture(descriptor: desc)
+        offscreenDestTexture = texture
+        offscreenDestSize = size
+        return texture
     }
 
     private func encodeFrame(
