@@ -11,168 +11,168 @@ vertex VertexOut fullscreenVertex(uint vid [[vertex_id]]) {
 // MARK: - Hilbert Torus
 
 float hilbertTorusDE(float3 p, constant SceneUniforms &u, thread float &trap) {
-    float bass = u.audioBass * u.modPulse;
-    float sub = u.audioSub;
-    float twistAmt = u.twist + u.audioMid * 0.35;
-    float radius = mix(0.18, 0.42, u.tubeRadius) * (1.0 + 0.25 * bass);
-    int iters = 3 + int(u.fold * 3.0 + u.audioHigh * u.modWarp);
+    float bass = uAudioBass(u) * uModPulse(u);
+    float twistAmt = uTwist(u) + uAudioMid(u) * 0.25;
+    float radius = mix(0.16, 0.34, uTubeRadius(u)) * (1.0 + 0.22 * bass + 0.08 * uOnset(u));
+    int iters = 4 + int(clamp(uFold(u) * 2.0 + uAudioHigh(u) * uModWarp(u), 0.0, 2.0));
 
     float3 q = p;
-    q.xz = rot(q.xz, u.time * 0.07 * (0.4 + u.cameraSpeed));
+    q.xz = rot(q.xz, uTime(u) * 0.11 * (0.35 + uCameraSpeed(u)));
+    q.xy = rot(q.xy, 0.15 * sin(uTime(u) * 0.4));
     trap = 1e5;
 
     float scale = 1.0;
     for (int i = 0; i < 6; i++) {
         if (i >= iters) break;
-        q = abs(q) - float3(0.85, 0.55, 0.85) * (1.0 + 0.08 * sin(u.time * 0.4 + float(i)));
-        q.xy = rot(q.xy, 0.55 + twistAmt * 0.4 + 0.15 * float(i));
-        q.yz = rot(q.yz, 0.35 + u.warp * 0.5 + u.audioAir * 0.2);
-        q *= 1.28;
-        scale *= 1.28;
-        trap = min(trap, length(q));
+        q = abs(q);
+        if (q.x < q.y) q.xy = q.yx;
+        if (q.x < q.z) q.xz = q.zx;
+        q.xy = rot(q.xy, 0.62 + twistAmt * 0.35 + 0.11 * float(i));
+        q.yz = rot(q.yz, 0.41 + uWarp(u) * 0.35 * uModWarp(u));
+        q -= float3(0.72, 0.48, 0.72) * (1.0 + 0.06 * sin(uTime(u) * 0.5 + float(i)) + 0.05 * bass);
+        q *= 1.22;
+        scale *= 1.22;
+        trap = min(trap, length(q) / scale);
     }
-    q /= scale;
+    q /= max(scale, 1e-4);
 
-    float torusR = 1.15 + 0.08 * sin(u.time * 0.3) + 0.12 * sub;
+    float torusR = 1.05 + 0.06 * sin(uTime(u) * 0.35) + 0.10 * uAudioSub(u);
     float d1 = sdTorus(q, float2(torusR, radius));
     float3 q2 = q;
-    q2.xy = rot(q2.xy, 1.5708);
-    float d2 = sdTorus(q2, float2(torusR * 0.62, radius * 0.72));
-    float d3 = sdTorus(q.yzx, float2(torusR * 0.38, radius * 0.5));
+    q2.xy = rot(q2.xy, 1.5707963);
+    float d2 = sdTorus(q2, float2(torusR * 0.58, radius * 0.70));
+    float d3 = sdTorus(q.yzx, float2(torusR * 0.34, radius * 0.48));
     float d = min(d1, min(d2, d3));
-    // Nested inner manifold
-    float inner = sdTorus(q * 1.7, float2(torusR * 0.9, radius * 0.35)) / 1.7;
+    float inner = sdTorus(q * 1.55, float2(torusR * 0.82, radius * 0.32)) / 1.55;
     d = min(d, inner);
-    return d;
+    // Keep a valid bound outside the folded volume.
+    float bound = length(p) - 2.6;
+    return max(d, bound * 0.15);
+}
+
+float3 tetraNormalHilbert(float3 p, constant SceneUniforms &u) {
+    float e = 0.0025;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * hilbertTorusDE(p + k.xyy * e, u, dummy) +
+        k.yyx * hilbertTorusDE(p + k.yyx * e, u, dummy) +
+        k.yxy * hilbertTorusDE(p + k.yxy * e, u, dummy) +
+        k.xxx * hilbertTorusDE(p + k.xxx * e, u, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
 }
 
 float3 renderHilbert(float3 ro, float3 rd, constant SceneUniforms &u) {
-    float t = 0.0;
+    float t = 0.05;
     float trap = 0.0;
     float glowAcc = 0.0;
     float hitTrap = 0.0;
     bool hit = false;
     float3 p = ro;
-    for (int i = 0; i < 80; i++) {
+    for (int i = 0; i < 72; i++) {
         p = ro + rd * t;
         float d = hilbertTorusDE(p, u, trap);
-        glowAcc += exp(-18.0 * abs(d)) * (0.012 + 0.02 * u.glow);
-        if (d < 0.0015) {
+        glowAcc += exp(-14.0 * abs(d)) * (0.014 + 0.02 * uGlow(u));
+        if (d < 0.0012 * (1.0 + t * 0.35)) {
             hit = true;
             hitTrap = trap;
             break;
         }
-        t += max(d * 0.72, 0.004);
-        if (t > 18.0) break;
+        t += clamp(d * 0.78, 0.006, 0.35);
+        if (t > 14.0) break;
     }
-    float3 col = float3(0.01, 0.012, 0.02);
+    float3 col = pal(0.08, u) * 0.06;
     if (hit) {
-        float3 n = normalize(float3(
-            hilbertTorusDE(p + float3(0.002, 0, 0), u, trap) - hilbertTorusDE(p - float3(0.002, 0, 0), u, trap),
-            hilbertTorusDE(p + float3(0, 0.002, 0), u, trap) - hilbertTorusDE(p - float3(0, 0.002, 0), u, trap),
-            hilbertTorusDE(p + float3(0, 0, 0.002), u, trap) - hilbertTorusDE(p - float3(0, 0, 0.002), u, trap)
-        ));
-        float ndl = clamp(dot(n, normalize(float3(0.4, 0.8, -0.3))), 0.0, 1.0);
-        float fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 3.0);
-        float3 base = pal(hitTrap * 0.15 + t * 0.04, u);
-        col = base * (0.18 + 0.82 * ndl) + pal(hitTrap * 0.3 + 0.4, u) * fres * 0.8;
-        col += pal(0.7, u) * u.glow * u.modGlow * (0.25 + u.audioBass);
+        float3 n = tetraNormalHilbert(p, u);
+        float ndl = clamp(dot(n, safeNormalize(float3(0.4, 0.8, -0.3), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        float fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 2.4);
+        float3 base = pal(hitTrap * 0.35 + t * 0.05, u);
+        col = base * (0.22 + 0.78 * ndl) + pal(hitTrap * 0.3 + 0.45, u) * fres * 0.85;
+        col += pal(0.7, u) * uGlow(u) * uModGlow(u) * (0.28 + uAudioBass(u));
     }
-    col += pal(t * 0.08 + 0.2, u) * glowAcc * (0.6 + u.glow);
-    float fog = 1.0 - exp(-0.045 * t);
-    col = mix(col, pal(0.05, u) * 0.08, fog);
+    col += pal(t * 0.08 + 0.2, u) * glowAcc * (0.7 + uGlow(u));
+    float fog = 1.0 - exp(-0.055 * t);
+    col = mix(col, pal(0.12, u) * 0.10, fog);
     return col;
 }
 
 // MARK: - Organic L-System
 
 float lsystemDE(float3 p, constant SceneUniforms &u, thread float &trap) {
-    float sway = sin(u.time * 0.7) * 0.15 * (0.4 + u.audioMid);
-    float breath = 1.0 + 0.12 * u.audioBass * u.modPulse + 0.05 * sin(u.time * 1.3);
+    float sway = sin(uTime(u) * 0.7) * 0.12 * (0.4 + uAudioMid(u));
+    float breath = 1.0 + 0.10 * uAudioBass(u) * uModPulse(u) + 0.04 * sin(uTime(u) * 1.3);
     p.x += sway;
-    p *= 1.0 / breath;
-    p += 0.18 * float3(
-        fbm(p * 1.4 + u.time * 0.1),
-        fbm(p * 1.4 + 4.2),
-        fbm(p * 1.4 + 8.1)
-    ) * (0.35 + u.warp * u.modWarp);
+    p.y += 0.15;
+    p /= max(breath, 0.2);
+
+    float bound = length(p) - 2.4;
+    if (bound > 0.35) {
+        trap = bound;
+        return bound;
+    }
 
     trap = 1e5;
-    float d = 1e5;
-    float3 a = float3(0.0, -1.4, 0.0);
-    float3 dir = normalize(float3(0.05 * sin(u.time * 0.4), 1.0, 0.02));
-    float len = 0.85;
-    float rad = 0.09 * breath;
-    int depth = 5 + int(u.fold * 2.0);
-
-    // Iterated branching without recursion: stack-free 2^n walk via bit patterns.
-    for (int i = 0; i < 32; i++) {
-        int node = i;
-        float3 pos = a;
-        float3 heading = dir;
-        float L = len;
-        float R = rad;
-        bool alive = true;
-        for (int k = 0; k < 6; k++) {
-            if (k >= depth) break;
-            float3 nxt = pos + heading * L;
-            float branch = sdCapsule(p, pos, nxt, R);
-            d = min(d, branch);
-            trap = min(trap, abs(branch) + 0.15 * float(k));
-            pos = nxt;
-            int bit = (node >> k) & 1;
-            float ang = (bit == 0 ? 0.55 : -0.62) + 0.12 * sin(u.time + float(k) + u.audioHigh);
-            heading = normalize(float3(
-                heading.x * cos(ang) - heading.y * sin(ang) + 0.15 * float(bit) - 0.07,
-                heading.y * cos(ang * 0.6) + 0.15,
-                heading.z + sin(ang) * 0.55
-            ));
-            heading.xz = rot(heading.xz, 0.7 * float(k) + u.twist);
-            L *= 0.68;
-            R *= 0.72;
-            if (L < 0.04) { alive = false; break; }
-        }
-        if (!alive && i > 8) break;
+    float scale = 1.0;
+    int folds = 5 + int(clamp(uFold(u) * 2.0, 0.0, 2.0));
+    for (int i = 0; i < 7; i++) {
+        if (i >= folds) break;
+        p = abs(p);
+        if (p.x < p.z) p.xz = p.zx;
+        p.xy = rot(p.xy, 0.52 + uTwist(u) * 0.25 + 0.04 * sin(uTime(u) + float(i)));
+        p.xz = rot(p.xz, 0.33 + 0.08 * uAudioHigh(u));
+        float3 offset = float3(0.28, 0.78, 0.18) * (1.0 + 0.07 * uAudioBass(u) * uModPulse(u));
+        p -= offset;
+        p *= 1.32;
+        scale *= 1.32;
+        trap = min(trap, length(p) / scale);
     }
-    return d * breath;
+    float tube = (length(p.xz) - mix(0.07, 0.13, uTubeRadius(u))) / max(scale, 1e-4);
+    float tip = (length(p) - 0.16) / max(scale, 1e-4);
+    return min(tube, tip) * breath;
+}
+
+float3 tetraNormalLSystem(float3 p, constant SceneUniforms &u) {
+    float e = 0.003;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * lsystemDE(p + k.xyy * e, u, dummy) +
+        k.yyx * lsystemDE(p + k.yyx * e, u, dummy) +
+        k.yxy * lsystemDE(p + k.yxy * e, u, dummy) +
+        k.xxx * lsystemDE(p + k.xxx * e, u, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
 }
 
 float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
-    float t = 0.0;
+    float t = 0.04;
     float trap = 0.0;
     float glowAcc = 0.0;
     float3 p = ro;
     bool hit = false;
     float hitTrap = 0.0;
-    for (int i = 0; i < 72; i++) {
+    for (int i = 0; i < 56; i++) {
         p = ro + rd * t;
         float d = lsystemDE(p, u, trap);
-        glowAcc += exp(-10.0 * max(d, 0.0)) * 0.02;
-        if (d < 0.0018) {
+        glowAcc += exp(-9.0 * max(d, 0.0)) * 0.018;
+        if (d < 0.0015 * (1.0 + t * 0.4)) {
             hit = true;
             hitTrap = trap;
             break;
         }
-        t += max(d * 0.65, 0.006);
-        if (t > 16.0) break;
+        t += clamp(d * 0.72, 0.008, 0.32);
+        if (t > 12.0) break;
     }
-    float3 col = pal(0.02, u) * 0.04;
+    float3 col = pal(0.05, u) * 0.07;
     if (hit) {
-        float e = 0.003;
-        float dummy;
-        float3 n = normalize(float3(
-            lsystemDE(p + float3(e, 0, 0), u, dummy) - lsystemDE(p - float3(e, 0, 0), u, dummy),
-            lsystemDE(p + float3(0, e, 0), u, dummy) - lsystemDE(p - float3(0, e, 0), u, dummy),
-            lsystemDE(p + float3(0, 0, e), u, dummy) - lsystemDE(p - float3(0, 0, e), u, dummy)
-        ));
-        float ndl = clamp(dot(n, normalize(float3(-0.3, 0.7, 0.4))), 0.0, 1.0);
+        float3 n = tetraNormalLSystem(p, u);
+        float ndl = clamp(dot(n, safeNormalize(float3(-0.3, 0.7, 0.4), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
         float sss = pow(clamp(dot(n, -rd) * 0.5 + 0.5, 0.0, 1.0), 2.0);
-        float3 base = pal(hitTrap * 0.4 + p.y * 0.1, u);
-        col = base * (0.2 + 0.7 * ndl) + pal(0.6, u) * sss * (0.4 + u.glow);
-        col += pal(0.85, u) * u.audioBass * u.modGlow * 0.35;
+        float3 base = pal(hitTrap * 0.55 + p.y * 0.08, u);
+        col = base * (0.24 + 0.76 * ndl) + pal(0.6, u) * sss * (0.35 + uGlow(u));
+        col += pal(0.85, u) * uAudioBass(u) * uModGlow(u) * 0.30;
     }
-    col += pal(0.45 + t * 0.03, u) * glowAcc * (0.8 + u.glow * u.modGlow);
-    col = mix(col, pal(0.1, u) * 0.05, 1.0 - exp(-0.06 * t));
+    col += pal(0.45 + t * 0.03, u) * glowAcc * (0.75 + uGlow(u) * uModGlow(u));
+    col = mix(col, pal(0.1, u) * 0.08, 1.0 - exp(-0.07 * t));
     return col;
 }
 
@@ -200,7 +200,7 @@ float mandelbulbDE(float3 pos, float power, thread float &trap) {
 }
 
 float3 renderMandelbulb(float3 ro, float3 rd, constant SceneUniforms &u) {
-    float power = clamp(u.power + (u.audioBass - 0.4) * 1.5 * u.modWarp, 4.0, 12.0);
+    float power = clamp(uPower(u) + (uAudioBass(u) - 0.4) * 1.5 * uModWarp(u), 4.0, 12.0);
     float t = 0.0;
     float trap = 0.0;
     float glowAcc = 0.0;
@@ -229,12 +229,12 @@ float3 renderMandelbulb(float3 ro, float3 rd, constant SceneUniforms &u) {
             mandelbulbDE(p + float3(0, 0, e), power, dummy) - mandelbulbDE(p - float3(0, 0, e), power, dummy)
         ));
         float ndl = clamp(dot(n, normalize(float3(0.5, 0.7, -0.4))), 0.0, 1.0);
-        float3 base = pal(hitTrap * 0.55 + 0.1 * u.onset, u);
+        float3 base = pal(hitTrap * 0.55 + 0.1 * uOnset(u), u);
         float fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 2.5);
         col = base * (0.15 + 0.85 * ndl) + pal(hitTrap + 0.3, u) * fres;
-        col += pal(0.9, u) * u.glow * u.modGlow * 0.3;
+        col += pal(0.9, u) * uGlow(u) * uModGlow(u) * 0.3;
     }
-    col += pal(t * 0.1, u) * glowAcc * (0.5 + u.audioMid);
+    col += pal(t * 0.1, u) * glowAcc * (0.5 + uAudioMid(u));
     return col;
 }
 
@@ -243,11 +243,11 @@ float3 renderMandelbulb(float3 ro, float3 rd, constant SceneUniforms &u) {
 float ifsDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     trap = 1e5;
     float scale = 1.0;
-    int mode = int(u.ifsMode + 0.5);
-    float rotA = u.time * 0.15 * (0.5 + u.cameraSpeed) + u.audioMid * 0.4;
+    int mode = int(uIfsMode(u) + 0.5);
+    float rotA = uTime(u) * 0.15 * (0.5 + uCameraSpeed(u)) + uAudioMid(u) * 0.4;
     p.xy = rot(p.xy, rotA);
     p.xz = rot(p.xz, rotA * 0.7);
-    int iters = 6 + int(u.fold * 3.0);
+    int iters = 6 + int(uFold(u) * 3.0);
     for (int i = 0; i < 10; i++) {
         if (i >= iters) break;
         p = abs(p);
@@ -271,8 +271,8 @@ float ifsDE(float3 p, constant SceneUniforms &u, thread float &trap) {
             p -= 2.0 * min(0.0, dot(p, n)) * n;
             p = abs(p);
         }
-        p.xy = rot(p.xy, 0.4 + u.twist * 0.5 + u.audioHigh * 0.2);
-        p = p * 1.45 - float3(0.55, 0.35, 0.45) * (1.0 + 0.1 * u.audioBass * u.modPulse);
+        p.xy = rot(p.xy, 0.4 + uTwist(u) * 0.5 + uAudioHigh(u) * 0.2);
+        p = p * 1.45 - float3(0.55, 0.35, 0.45) * (1.0 + 0.1 * uAudioBass(u) * uModPulse(u));
         scale *= 1.45;
         trap = min(trap, length(p) / scale);
     }
@@ -311,9 +311,9 @@ float3 renderIFS(float3 ro, float3 rd, constant SceneUniforms &u) {
         ));
         float ndl = clamp(dot(n, normalize(float3(0.2, 0.9, 0.3))), 0.0, 1.0);
         col = pal(hitTrap * 2.0, u) * (0.2 + 0.8 * ndl);
-        col += pal(0.5, u) * pow(1.0 - ndl, 2.0) * (0.4 + u.glow);
+        col += pal(0.5, u) * pow(1.0 - ndl, 2.0) * (0.4 + uGlow(u));
     }
-    col += pal(0.3 + glowAcc, u) * glowAcc * (1.0 + u.glow * u.modGlow);
+    col += pal(0.3 + glowAcc, u) * glowAcc * (1.0 + uGlow(u) * uModGlow(u));
     return col;
 }
 
@@ -322,15 +322,15 @@ float3 renderIFS(float3 ro, float3 rd, constant SceneUniforms &u) {
 float apollonianDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     trap = 1e5;
     float scale = 1.0;
-    float pulse = 1.0 + 0.08 * u.audioBass * u.modPulse + 0.04 * sin(u.time);
+    float pulse = 1.0 + 0.08 * uAudioBass(u) * uModPulse(u) + 0.04 * sin(uTime(u));
     p *= pulse;
-    p.xy = rot(p.xy, u.time * 0.05);
-    int iters = 7 + int(u.fold * 2.0);
+    p.xy = rot(p.xy, uTime(u) * 0.05);
+    int iters = 7 + int(uFold(u) * 2.0);
     for (int i = 0; i < 10; i++) {
         if (i >= iters) break;
         p = -1.0 + 2.0 * fract(0.5 * p + 0.5);
         float r2 = max(dot(p, p), 1e-4);
-        float k = (1.15 + 0.1 * u.warp) / r2;
+        float k = (1.15 + 0.1 * uWarp(u)) / r2;
         p *= k;
         scale *= k;
         trap = min(trap, r2);
@@ -368,39 +368,39 @@ float3 renderApollonian(float3 ro, float3 rd, constant SceneUniforms &u) {
         ));
         float ndl = clamp(dot(n, normalize(float3(-0.4, 0.6, 0.5))), 0.0, 1.0);
         col = pal(hitTrap * 0.8 + t * 0.02, u) * (0.18 + 0.82 * ndl);
-        col += pal(0.75, u) * u.glow * 0.25;
+        col += pal(0.75, u) * uGlow(u) * 0.25;
     }
     float fog = 1.0 - exp(-0.07 * t);
     col += pal(t * 0.05, u) * glowAcc;
-    col = mix(col, pal(0.15 + u.audioSub * 0.2, u) * 0.12, fog);
+    col = mix(col, pal(0.15 + uAudioSub(u) * 0.2, u) * 0.12, fog);
     return col;
 }
 
 // MARK: - Domain-warped plasma
 
 float3 renderPlasma(float2 uv, constant SceneUniforms &u) {
-    float t = u.time * (0.25 + u.cameraSpeed * 0.4 + u.audioBass * u.modCamera * 0.3);
-    float2 p = uv * (2.4 + 0.4 * u.pulsate * u.audioBass);
-    float warp = 0.6 + u.warp * u.modWarp;
+    float t = uTime(u) * (0.25 + uCameraSpeed(u) * 0.4 + uAudioBass(u) * uModCamera(u) * 0.3);
+    float2 p = uv * (2.4 + 0.4 * uPulsate(u) * uAudioBass(u));
+    float warp = 0.6 + uWarp(u) * uModWarp(u);
     float2 q = p;
     q += warp * float2(
         fbm(float3(p * 1.3, t * 0.2)),
         fbm(float3(p * 1.3 + 5.2, t * 0.18))
     );
     q += 0.45 * float2(
-        sin(q.y * 2.2 + t + u.audioMid),
+        sin(q.y * 2.2 + t + uAudioMid(u)),
         cos(q.x * 2.0 - t * 0.8)
     );
     float v = 0.0;
     v += sin(q.x * 3.1 + t);
     v += sin((q.y * 2.7 - t * 1.1));
     v += sin((q.x + q.y) * 2.4 + t * 0.7);
-    v += sin(length(q) * 4.0 - t * 1.4 + u.audioHigh);
+    v += sin(length(q) * 4.0 - t * 1.4 + uAudioHigh(u));
     v += 0.6 * fbm(float3(q * 1.8, t * 0.3));
-    v += 0.25 * u.audioAir * sin(q.x * 18.0 + t * 4.0);
+    v += 0.25 * uAudioAir(u) * sin(q.x * 18.0 + t * 4.0);
     float n = 0.5 + 0.5 * sin(v * 1.6);
-    float3 col = pal(n + u.onset * 0.15, u);
-    col += pal(n + 0.33, u) * u.glow * 0.15 * u.audioBass;
+    float3 col = pal(n + uOnset(u) * 0.15, u);
+    col += pal(n + 0.33, u) * uGlow(u) * 0.15 * uAudioBass(u);
     return col;
 }
 
@@ -408,11 +408,11 @@ fragment float4 sceneFragment(
     VertexOut in [[stage_in]],
     constant SceneUniforms &u [[buffer(0)]]
 ) {
-    float2 res = max(u.resolution, float2(1.0));
+    float2 res = max(uResolution(u), float2(1.0));
     float2 uv = (in.uv * res - 0.5 * res) / res.y;
-    int scene = int(u.sceneIndex + 0.5);
-    float speed = u.cameraSpeed * (1.0 + u.modCamera * (u.audioBass * 0.8 + u.onset * 0.5));
-    float fly = u.time * (0.35 + speed);
+    int scene = int(uSceneIndex(u) + 0.5);
+    float speed = uCameraSpeed(u) * (1.0 + uModCamera(u) * (uAudioBass(u) * 0.8 + uOnset(u) * 0.5));
+    float fly = uTime(u) * (0.35 + speed);
 
     float3 col = float3(0.0);
     if (scene == 5) {
@@ -421,17 +421,16 @@ fragment float4 sceneFragment(
         float3 ro;
         float3 ta;
         if (scene == 0) {
-            float ang = fly * 0.55;
-            ro = float3(cos(ang) * 0.15, sin(fly * 0.3) * 0.12, sin(ang) * 0.15);
-            ro += float3(0.0, 0.0, 0.0);
-            // Fly inside nested tori along a looping path.
-            ro = float3(sin(fly * 0.4) * 0.35, cos(fly * 0.27) * 0.22, fly * 0.15);
-            ta = ro + float3(sin(fly * 0.4 + 0.4), cos(fly * 0.27 + 0.2) * 0.3, 1.0);
+            float ang = fly * 0.42;
+            float ring = 1.18 + 0.06 * sin(fly * 0.3);
+            ro = float3(cos(ang) * ring, 0.16 * sin(fly * 0.55), sin(ang) * ring);
+            ta = float3(cos(ang + 0.55) * ring, 0.04 * cos(fly * 0.4), sin(ang + 0.55) * ring);
         } else if (scene == 1) {
-            ro = float3(sin(fly * 0.25) * 0.8, -0.2 + sin(fly * 0.2) * 0.3, -2.4 + fract(fly * 0.05) * 0.4);
-            ta = float3(0.0, 0.2, 0.0);
+            float ang = fly * 0.22;
+            ro = float3(sin(ang) * 2.15, 0.35 + 0.18 * sin(fly * 0.31), cos(ang) * 2.15);
+            ta = float3(0.0, 0.15, 0.0);
         } else if (scene == 2) {
-            float drift = 0.15 * u.audioMid;
+            float drift = 0.15 * uAudioMid(u);
             ro = float3(sin(fly * 0.2) * (2.2 + drift), cos(fly * 0.17) * 0.6, cos(fly * 0.2) * (2.2 + drift));
             ta = float3(0.0);
         } else if (scene == 3) {
@@ -441,7 +440,7 @@ fragment float4 sceneFragment(
             ro = float3(sin(fly * 0.12) * 0.5, cos(fly * 0.1) * 0.4, -2.8 + 0.2 * sin(fly * 0.07));
             ta = float3(0.0, 0.0, 0.4);
         }
-        float zoom = 1.35 - 0.25 * u.pulsate * u.modPulse * u.audioBass;
+        float zoom = 1.35 - 0.25 * uPulsate(u) * uModPulse(u) * uAudioBass(u);
         float3 rd = cameraRay(uv, ro, ta, zoom);
         if (scene == 0) col = renderHilbert(ro, rd, u);
         else if (scene == 1) col = renderLSystem(ro, rd, u);

@@ -1,0 +1,145 @@
+import Foundation
+import simd
+
+/// Shared scene uniform buffer. Every field is packed into 16-byte `float4`
+/// rows so Swift and Metal agree on offsets with no hidden padding.
+public struct SceneUniforms {
+    public var palA: SIMD4<Float>
+    public var palB: SIMD4<Float>
+    public var palC: SIMD4<Float>
+    public var palD: SIMD4<Float>
+    /// resolution.xy, time, sceneIndex
+    public var row0: SIMD4<Float>
+    /// cameraSpeed, warp, pulsate, glow
+    public var row1: SIMD4<Float>
+    /// fold, tubeRadius, twist, power
+    public var row2: SIMD4<Float>
+    /// ifsMode, audioSub, audioBass, audioMid
+    public var row3: SIMD4<Float>
+    /// audioHigh, audioAir, onset, palCycle
+    public var row4: SIMD4<Float>
+    /// palPhase, palFreq, saturation, contrast
+    public var row5: SIMD4<Float>
+    /// gamma, audioColorShift, modWarp, modCamera
+    public var row6: SIMD4<Float>
+    /// modPulse, modPalette, modGlow, pad
+    public var row7: SIMD4<Float>
+
+    public init(
+        palA: SIMD4<Float> = .zero,
+        palB: SIMD4<Float> = .zero,
+        palC: SIMD4<Float> = .zero,
+        palD: SIMD4<Float> = .zero,
+        row0: SIMD4<Float> = .zero,
+        row1: SIMD4<Float> = .zero,
+        row2: SIMD4<Float> = .zero,
+        row3: SIMD4<Float> = .zero,
+        row4: SIMD4<Float> = .zero,
+        row5: SIMD4<Float> = .zero,
+        row6: SIMD4<Float> = .zero,
+        row7: SIMD4<Float> = .zero
+    ) {
+        self.palA = palA
+        self.palB = palB
+        self.palC = palC
+        self.palD = palD
+        self.row0 = row0
+        self.row1 = row1
+        self.row2 = row2
+        self.row3 = row3
+        self.row4 = row4
+        self.row5 = row5
+        self.row6 = row6
+        self.row7 = row7
+    }
+
+    public static func make(
+        size: SIMD2<Float>,
+        time: Float,
+        preset: VisualizerPreset,
+        audio: BandLevels
+    ) -> SceneUniforms {
+        let p = preset.palette
+        let s = preset.scene
+        let m = preset.modulation
+        return SceneUniforms(
+            palA: SIMD4(p.a.r, p.a.g, p.a.b, 1),
+            palB: SIMD4(p.b.r, p.b.g, p.b.b, 1),
+            palC: SIMD4(p.c.r, p.c.g, p.c.b, 1),
+            palD: SIMD4(p.d.r, p.d.g, p.d.b, 1),
+            row0: SIMD4(size.x, size.y, time, Float(s.scene.rawValue)),
+            row1: SIMD4(s.cameraSpeed, s.warpFold, s.pulsateZoom, s.glow),
+            row2: SIMD4(s.foldRecursion, s.tubeRadius, s.twist, s.mandelbulbPower),
+            row3: SIMD4(s.ifsMode, audio.sub, audio.bass, audio.mid),
+            row4: SIMD4(audio.highMid, audio.air, audio.onset, p.cycleSpeed),
+            row5: SIMD4(p.phaseOffset, p.gradientFrequency, p.saturation, p.contrast),
+            row6: SIMD4(p.gamma, p.audioColorShift, m.warpFold, m.cameraSpeed),
+            row7: SIMD4(m.pulsateZoom, m.paletteCycle, m.glow, 0)
+        )
+    }
+}
+
+/// Shared post-process uniform buffer, packed as 16-byte `float4` rows.
+public struct PostUniforms {
+    /// resolution.xy, time, feedback
+    public var row0: SIMD4<Float>
+    /// feedbackZoom, feedbackRotate, chromatic, scanlines
+    public var row1: SIMD4<Float>
+    /// curvature, vignette, vhsTear, tracking
+    public var row2: SIMD4<Float>
+    /// blockDisplace, datamosh, bitCrush, dither
+    public var row3: SIMD4<Float>
+    /// grain, bloom, onset, audioBass
+    public var row4: SIMD4<Float>
+    /// audioAir, glitchTrigger, pad, pad
+    public var row5: SIMD4<Float>
+
+    public init(
+        row0: SIMD4<Float> = .zero,
+        row1: SIMD4<Float> = .zero,
+        row2: SIMD4<Float> = .zero,
+        row3: SIMD4<Float> = .zero,
+        row4: SIMD4<Float> = .zero,
+        row5: SIMD4<Float> = .zero
+    ) {
+        self.row0 = row0
+        self.row1 = row1
+        self.row2 = row2
+        self.row3 = row3
+        self.row4 = row4
+        self.row5 = row5
+    }
+
+    public static func make(
+        size: SIMD2<Float>,
+        time: Float,
+        preset: VisualizerPreset,
+        audio: BandLevels
+    ) -> PostUniforms {
+        let g = preset.glitch
+        return PostUniforms(
+            row0: SIMD4(size.x, size.y, time, g.feedback),
+            row1: SIMD4(g.feedbackZoom, g.feedbackRotate, g.chromatic, g.scanlines),
+            row2: SIMD4(g.curvature, g.vignette, g.vhsTear, g.tracking),
+            row3: SIMD4(g.blockDisplace, g.datamosh, g.bitCrush, g.dither),
+            row4: SIMD4(g.grain, g.bloom, audio.onset, audio.bass),
+            row5: SIMD4(audio.air, preset.modulation.glitchTrigger, 0, 0)
+        )
+    }
+}
+
+public enum UniformLayout {
+    public static let sceneSize = 192
+    public static let postSize = 96
+
+    public static let sceneOffsets: [(String, Int)] = [
+        ("palA", 0), ("palB", 16), ("palC", 32), ("palD", 48),
+        ("row0", 64), ("row1", 80), ("row2", 96), ("row3", 112),
+        ("row4", 128), ("row5", 144), ("row6", 160), ("row7", 176)
+    ]
+
+    public static let postOffsets: [(String, Int)] = [
+        ("row0", 0), ("row1", 16), ("row2", 32),
+        ("row3", 48), ("row4", 64), ("row5", 80)
+    ]
+}

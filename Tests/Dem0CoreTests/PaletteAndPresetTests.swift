@@ -57,4 +57,32 @@ final class PaletteAndPresetTests: XCTestCase {
         XCTAssertEqual(PalettePreset.allCases.count, 8)
         XCTAssertEqual(SceneKind.allCases.count, 6)
     }
+
+    func testPalettePresetsProduceDistinctFullColorGradients() {
+        var signatures: [String] = []
+        for preset in PalettePreset.allCases {
+            let strip = preset.palette.previewStrip(samples: 24)
+            let meanR = strip.map(\.r).reduce(0, +) / Float(strip.count)
+            let meanG = strip.map(\.g).reduce(0, +) / Float(strip.count)
+            let meanB = strip.map(\.b).reduce(0, +) / Float(strip.count)
+            let chroma = strip.map { abs($0.r - $0.g) + abs($0.g - $0.b) + abs($0.b - $0.r) }.reduce(0, +) / Float(strip.count)
+            if preset != .crtGreen {
+                XCTAssertGreaterThan(chroma, 0.04, "\(preset.rawValue) collapsed toward monochrome")
+            }
+            signatures.append(String(format: "%.3f-%.3f-%.3f", meanR, meanG, meanB))
+        }
+        XCTAssertEqual(Set(signatures).count, PalettePreset.allCases.count)
+    }
+
+    func testCustomPaletteJSONRoundTrip() throws {
+        let palettes = [
+            SavedPalette(name: "Night Bus", palette: PalettePreset.ultravioletVoid.palette),
+            SavedPalette(name: "Acid Rain", palette: CustomPaletteLibrary.randomized())
+        ]
+        let data = try CustomPaletteLibrary.encode(palettes)
+        let decoded = try CustomPaletteLibrary.decode(from: data)
+        XCTAssertEqual(decoded, palettes)
+        XCTAssertEqual(decoded.count, 2)
+        XCTAssertEqual(decoded[0].palette.previewStrip(samples: 8).count, 8)
+    }
 }

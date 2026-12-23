@@ -13,6 +13,8 @@ final class AppModel: ObservableObject {
     @Published var inspectorTab: InspectorTab = .scene
     @Published var presetName: String = "My Preset"
     @Published var savedPresets: [URL] = []
+    @Published var customPalettes: [SavedPalette] = []
+    @Published var customPaletteName: String = "Custom Palette"
     @Published var statusMessage: String = "Load a track or preview the demo pulse"
 
     let audio = AudioPlayback()
@@ -26,6 +28,7 @@ final class AppModel: ObservableObject {
     init() {
         audio.useDemo()
         refreshPresets()
+        refreshCustomPalettes()
         lastTick = Date()
         tick = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -52,14 +55,51 @@ final class AppModel: ObservableObject {
 
     func applyPalettePreset(_ preset: PalettePreset) {
         var next = self.preset
-        let keep = next.palette
         next.palette = preset.palette
-        next.palette.cycleSpeed = keep.cycleSpeed
-        next.palette.phaseOffset = keep.phaseOffset
-        next.palette.gradientFrequency = keep.gradientFrequency
-        next.palette.audioColorShift = keep.audioColorShift
         next.palettePreset = preset
         self.preset = next
+    }
+
+    func applyCustomPalette(_ saved: SavedPalette) {
+        var next = preset
+        next.palette = saved.palette
+        next.palettePreset = nil
+        preset = next
+        customPaletteName = saved.name
+    }
+
+    func randomizePalette() {
+        var next = preset
+        next.palette = CustomPaletteLibrary.randomized()
+        next.palettePreset = nil
+        preset = next
+    }
+
+    func saveCustomPalette() {
+        let name = customPaletteName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let saved = SavedPalette(name: name.isEmpty ? "Custom Palette" : name, palette: preset.palette)
+        customPalettes.removeAll { $0.name == saved.name }
+        customPalettes.append(saved)
+        persistCustomPalettes()
+        statusMessage = "Saved palette \(saved.name)"
+    }
+
+    func deleteCustomPalette(_ saved: SavedPalette) {
+        customPalettes.removeAll { $0.id == saved.id }
+        persistCustomPalettes()
+        statusMessage = "Deleted palette \(saved.name)"
+    }
+
+    func refreshCustomPalettes() {
+        customPalettes = CustomPaletteStore.load()
+    }
+
+    private func persistCustomPalettes() {
+        do {
+            try CustomPaletteStore.save(customPalettes)
+        } catch {
+            statusMessage = "Palette save failed: \(error.localizedDescription)"
+        }
     }
 
     func loadAudio() {

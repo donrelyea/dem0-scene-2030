@@ -13,66 +13,77 @@ struct SceneUniforms {
     float4 palB;
     float4 palC;
     float4 palD;
-    float2 resolution;
-    float time;
-    float sceneIndex;
-    float cameraSpeed;
-    float warp;
-    float pulsate;
-    float glow;
-    float fold;
-    float tubeRadius;
-    float twist;
-    float power;
-    float ifsMode;
-    float audioSub;
-    float audioBass;
-    float audioMid;
-    float audioHigh;
-    float audioAir;
-    float onset;
-    float palCycle;
-    float palPhase;
-    float palFreq;
-    float saturation;
-    float contrast;
-    float gamma;
-    float audioColorShift;
-    float modWarp;
-    float modCamera;
-    float modPulse;
-    float modPalette;
-    float modGlow;
-    float pad0;
-    float pad1;
-    float pad2;
+    float4 row0; // resolution.xy, time, sceneIndex
+    float4 row1; // cameraSpeed, warp, pulsate, glow
+    float4 row2; // fold, tubeRadius, twist, power
+    float4 row3; // ifsMode, audioSub, audioBass, audioMid
+    float4 row4; // audioHigh, audioAir, onset, palCycle
+    float4 row5; // palPhase, palFreq, saturation, contrast
+    float4 row6; // gamma, audioColorShift, modWarp, modCamera
+    float4 row7; // modPulse, modPalette, modGlow, pad
 };
 
 struct PostUniforms {
-    float2 resolution;
-    float time;
-    float feedback;
-    float feedbackZoom;
-    float feedbackRotate;
-    float chromatic;
-    float scanlines;
-    float curvature;
-    float vignette;
-    float vhsTear;
-    float tracking;
-    float blockDisplace;
-    float datamosh;
-    float bitCrush;
-    float dither;
-    float grain;
-    float bloom;
-    float onset;
-    float audioBass;
-    float audioAir;
-    float glitchTrigger;
-    float pad0;
-    float pad1;
+    float4 row0; // resolution.xy, time, feedback
+    float4 row1; // feedbackZoom, feedbackRotate, chromatic, scanlines
+    float4 row2; // curvature, vignette, vhsTear, tracking
+    float4 row3; // blockDisplace, datamosh, bitCrush, dither
+    float4 row4; // grain, bloom, onset, audioBass
+    float4 row5; // audioAir, glitchTrigger, pad, pad
 };
+
+static inline float2 uResolution(constant SceneUniforms &u) { return u.row0.xy; }
+static inline float uTime(constant SceneUniforms &u) { return u.row0.z; }
+static inline float uSceneIndex(constant SceneUniforms &u) { return u.row0.w; }
+static inline float uCameraSpeed(constant SceneUniforms &u) { return u.row1.x; }
+static inline float uWarp(constant SceneUniforms &u) { return u.row1.y; }
+static inline float uPulsate(constant SceneUniforms &u) { return u.row1.z; }
+static inline float uGlow(constant SceneUniforms &u) { return u.row1.w; }
+static inline float uFold(constant SceneUniforms &u) { return u.row2.x; }
+static inline float uTubeRadius(constant SceneUniforms &u) { return u.row2.y; }
+static inline float uTwist(constant SceneUniforms &u) { return u.row2.z; }
+static inline float uPower(constant SceneUniforms &u) { return u.row2.w; }
+static inline float uIfsMode(constant SceneUniforms &u) { return u.row3.x; }
+static inline float uAudioSub(constant SceneUniforms &u) { return u.row3.y; }
+static inline float uAudioBass(constant SceneUniforms &u) { return u.row3.z; }
+static inline float uAudioMid(constant SceneUniforms &u) { return u.row3.w; }
+static inline float uAudioHigh(constant SceneUniforms &u) { return u.row4.x; }
+static inline float uAudioAir(constant SceneUniforms &u) { return u.row4.y; }
+static inline float uOnset(constant SceneUniforms &u) { return u.row4.z; }
+static inline float uPalCycle(constant SceneUniforms &u) { return u.row4.w; }
+static inline float uPalPhase(constant SceneUniforms &u) { return u.row5.x; }
+static inline float uPalFreq(constant SceneUniforms &u) { return u.row5.y; }
+static inline float uSaturation(constant SceneUniforms &u) { return u.row5.z; }
+static inline float uContrast(constant SceneUniforms &u) { return u.row5.w; }
+static inline float uGamma(constant SceneUniforms &u) { return u.row6.x; }
+static inline float uAudioColorShift(constant SceneUniforms &u) { return u.row6.y; }
+static inline float uModWarp(constant SceneUniforms &u) { return u.row6.z; }
+static inline float uModCamera(constant SceneUniforms &u) { return u.row6.w; }
+static inline float uModPulse(constant SceneUniforms &u) { return u.row7.x; }
+static inline float uModPalette(constant SceneUniforms &u) { return u.row7.y; }
+static inline float uModGlow(constant SceneUniforms &u) { return u.row7.z; }
+
+static inline float2 pResolution(constant PostUniforms &u) { return u.row0.xy; }
+static inline float pTime(constant PostUniforms &u) { return u.row0.z; }
+static inline float pFeedback(constant PostUniforms &u) { return u.row0.w; }
+static inline float pFeedbackZoom(constant PostUniforms &u) { return u.row1.x; }
+static inline float pFeedbackRotate(constant PostUniforms &u) { return u.row1.y; }
+static inline float pChromatic(constant PostUniforms &u) { return u.row1.z; }
+static inline float pScanlines(constant PostUniforms &u) { return u.row1.w; }
+static inline float pCurvature(constant PostUniforms &u) { return u.row2.x; }
+static inline float pVignette(constant PostUniforms &u) { return u.row2.y; }
+static inline float pVhsTear(constant PostUniforms &u) { return u.row2.z; }
+static inline float pTracking(constant PostUniforms &u) { return u.row2.w; }
+static inline float pBlockDisplace(constant PostUniforms &u) { return u.row3.x; }
+static inline float pDatamosh(constant PostUniforms &u) { return u.row3.y; }
+static inline float pBitCrush(constant PostUniforms &u) { return u.row3.z; }
+static inline float pDither(constant PostUniforms &u) { return u.row3.w; }
+static inline float pGrain(constant PostUniforms &u) { return u.row4.x; }
+static inline float pBloom(constant PostUniforms &u) { return u.row4.y; }
+static inline float pOnset(constant PostUniforms &u) { return u.row4.z; }
+static inline float pAudioBass(constant PostUniforms &u) { return u.row4.w; }
+static inline float pAudioAir(constant PostUniforms &u) { return u.row5.x; }
+static inline float pGlitchTrigger(constant PostUniforms &u) { return u.row5.y; }
 
 static inline float hash11(float n) {
     return fract(sin(n) * 43758.5453123);
@@ -136,14 +147,24 @@ static inline float3 pal(float t, constant SceneUniforms &u) {
     float3 b = u.palB.xyz;
     float3 c = u.palC.xyz;
     float3 d = u.palD.xyz;
-    float energy = (u.audioBass + u.audioMid + u.onset) / 3.0;
-    float phase = u.palPhase + u.time * u.palCycle + energy * u.audioColorShift * u.modPalette;
-    float tt = t * u.palFreq + phase;
+    float energy = (uAudioBass(u) + uAudioMid(u) + uOnset(u)) / 3.0;
+    float phase = uPalPhase(u) + uTime(u) * uPalCycle(u) + energy * uAudioColorShift(u) * uModPalette(u);
+    float tt = t * max(uPalFreq(u), 0.05) + phase;
     float3 col = a + b * cos(6.2831853 * (c * tt + d));
+    float sat = uSaturation(u);
+    if (sat <= 0.001 && length(a) + length(b) < 0.001) {
+        // Guard against an unbound/zeroed uniform buffer producing a black frame.
+        a = float3(0.50, 0.50, 0.55);
+        b = float3(0.50, 0.45, 0.50);
+        c = float3(1.00, 1.00, 0.50);
+        d = float3(0.80, 0.90, 0.30);
+        col = a + b * cos(6.2831853 * (c * tt + d));
+        sat = 1.0;
+    }
     float l = dot(col, float3(0.2126, 0.7152, 0.0722));
-    col = mix(float3(l), col, u.saturation);
-    col = (col - 0.5) * u.contrast + 0.5;
-    col = pow(max(col, 0.0), float3(1.0 / max(u.gamma, 0.05)));
+    col = mix(float3(l), col, max(sat, 0.0));
+    col = (col - 0.5) * max(uContrast(u), 0.05) + 0.5;
+    col = pow(max(col, 0.0), float3(1.0 / max(uGamma(u), 0.05)));
     return clamp(col, 0.0, 1.0);
 }
 
@@ -163,9 +184,18 @@ static inline float sdCapsule(float3 p, float3 a, float3 b, float r) {
     return length(pa - ba * h) - r;
 }
 
+static inline float3 safeNormalize(float3 v, float3 fallback) {
+    float len = length(v);
+    return len > 1e-5 ? v / len : fallback;
+}
+
 static inline float3 cameraRay(float2 uv, float3 ro, float3 ta, float fov) {
-    float3 ww = normalize(ta - ro);
-    float3 uu = normalize(cross(ww, float3(0.0, 1.0, 0.0)));
+    float3 fwd = ta - ro;
+    float3 ww = length(fwd) > 1e-5 ? normalize(fwd) : float3(0.0, 0.0, 1.0);
+    float3 up = abs(ww.y) > 0.95 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+    float3 uu = cross(ww, up);
+    uu = length(uu) > 1e-5 ? normalize(uu) : float3(1.0, 0.0, 0.0);
     float3 vv = cross(uu, ww);
-    return normalize(uv.x * uu + uv.y * vv + fov * ww);
+    float3 rd = uv.x * uu + uv.y * vv + fov * ww;
+    return length(rd) > 1e-5 ? normalize(rd) : ww;
 }

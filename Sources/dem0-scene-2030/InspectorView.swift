@@ -89,6 +89,35 @@ struct InspectorView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
             }
+            if !model.customPalettes.isEmpty {
+                SectionLabel(text: "Saved Palettes")
+                ForEach(model.customPalettes) { saved in
+                    HStack {
+                        Button(saved.name) {
+                            model.applyCustomPalette(saved)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(Theme.cyan)
+                        Spacer()
+                        Button("Delete") {
+                            model.deleteCustomPalette(saved)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(Theme.magenta)
+                    }
+                }
+            }
+            SectionLabel(text: "Custom Palette Creator")
+            TextField("Palette name", text: $model.customPaletteName)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                Button("Randomize") { model.randomizePalette() }
+                    .buttonStyle(ChromeButtonStyle())
+                Button("New / Save Palette") { model.saveCustomPalette() }
+                    .buttonStyle(ChromeButtonStyle())
+            }
             DarkSlider(title: "Cycle Speed", value: $model.preset.palette.cycleSpeed, range: 0...1)
             DarkSlider(title: "Phase Offset", value: $model.preset.palette.phaseOffset, range: 0...1)
             DarkSlider(title: "Gradient Frequency", value: $model.preset.palette.gradientFrequency, range: 0.2...3)
