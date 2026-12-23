@@ -1,0 +1,53 @@
+name: macOS Universal Build
+
+on:
+  push:
+    branches: [main, "cursor/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build, test, package
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          uname -m
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build universal app bundle
+        run: bash scripts/build-app.sh
+
+      - name: Verify universal binary
+        run: |
+          lipo -archs dist/dem0-scene-2030.app/Contents/MacOS/dem0-scene-2030
+          lipo dist/dem0-scene-2030.app/Contents/MacOS/dem0-scene-2030 -verify_arch arm64 x86_64
+          test -f dist/dem0-scene-2030.app/Contents/Resources/default.metallib
+          test -f dist/dem0-scene-2030.app/Contents/Resources/AppIcon.icns
+          test -f dist/dem0-scene-2030.app/Contents/Info.plist
+
+      - name: Sign, notarize, or ad-hoc package
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash scripts/sign-and-notarize.sh dist/dem0-scene-2030.app dist/dem0-scene-2030-macOS.zip
+
+      - name: Upload macOS zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: dem0-scene-2030-macOS
+          path: dist/dem0-scene-2030-macOS.zip
+          if-no-files-found: error
