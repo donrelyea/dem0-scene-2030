@@ -1,3 +1,5 @@
+#pragma once
+
 #include <metal_stdlib>
 using namespace metal;
 
@@ -72,26 +74,26 @@ struct PostUniforms {
     float pad1;
 };
 
-float hash11(float n) {
+static inline float hash11(float n) {
     return fract(sin(n) * 43758.5453123);
 }
 
-float hash21(float2 p) {
+static inline float hash21(float2 p) {
     return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453123);
 }
 
-float hash31(float3 p) {
+static inline float hash31(float3 p) {
     return fract(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453123);
 }
 
-float3 hash33(float3 p) {
+static inline float3 hash33(float3 p) {
     p = float3(dot(p, float3(127.1, 311.7, 74.7)),
                dot(p, float3(269.5, 183.3, 246.1)),
                dot(p, float3(113.5, 271.9, 124.6)));
     return fract(sin(p) * 43758.5453123);
 }
 
-float noise(float3 p) {
+static inline float noise(float3 p) {
     float3 i = floor(p);
     float3 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
@@ -112,7 +114,7 @@ float noise(float3 p) {
     return mix(nxy0, nxy1, f.z);
 }
 
-float fbm(float3 p) {
+static inline float fbm(float3 p) {
     float a = 0.5;
     float s = 0.0;
     for (int i = 0; i < 5; i++) {
@@ -123,13 +125,13 @@ float fbm(float3 p) {
     return s;
 }
 
-float2 rot(float2 p, float a) {
+static inline float2 rot(float2 p, float a) {
     float c = cos(a);
     float s = sin(a);
     return float2(c * p.x - s * p.y, s * p.x + c * p.y);
 }
 
-float3 pal(float t, constant SceneUniforms &u) {
+static inline float3 pal(float t, constant SceneUniforms &u) {
     float3 a = u.palA.xyz;
     float3 b = u.palB.xyz;
     float3 c = u.palC.xyz;
@@ -145,23 +147,23 @@ float3 pal(float t, constant SceneUniforms &u) {
     return clamp(col, 0.0, 1.0);
 }
 
-float sdTorus(float3 p, float2 t) {
+static inline float sdTorus(float3 p, float2 t) {
     float2 q = float2(length(p.xz) - t.x, p.y);
     return length(q) - t.y;
 }
 
-float sdSphere(float3 p, float r) {
+static inline float sdSphere(float3 p, float r) {
     return length(p) - r;
 }
 
-float sdCapsule(float3 p, float3 a, float3 b, float r) {
+static inline float sdCapsule(float3 p, float3 a, float3 b, float r) {
     float3 pa = p - a;
     float3 ba = b - a;
     float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
     return length(pa - ba * h) - r;
 }
 
-float3 cameraRay(float2 uv, float3 ro, float3 ta, float fov) {
+static inline float3 cameraRay(float2 uv, float3 ro, float3 ta, float fov) {
     float3 ww = normalize(ta - ro);
     float3 uu = normalize(cross(ww, float3(0.0, 1.0, 0.0)));
     float3 vv = cross(uu, ww);

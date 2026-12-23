@@ -41,6 +41,7 @@ enum ShaderLoader {
         for name in names {
             var text = try String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)
             text = text.replacingOccurrences(of: "#include \"Common.metal\"", with: "")
+            text = text.replacingOccurrences(of: "#pragma once", with: "")
             parts.append(text)
         }
         return parts.joined(separator: "\n")

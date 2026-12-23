@@ -35,8 +35,13 @@ public enum ShaderCatalog {
                 issues.append("Missing shader entry point \(fn)")
             }
         }
-        if combined.contains("texture2d") == false && combined.contains("texture") {
-            // still fine
+        if let common = sources["Common.metal"] {
+            if !common.contains("#pragma once") {
+                issues.append("Common.metal is missing #pragma once")
+            }
+            if common.contains("static inline") == false {
+                issues.append("Common.metal helpers must use static inline internal linkage")
+            }
         }
         let opens = combined.filter { $0 == "{" }.count
         let closes = combined.filter { $0 == "}" }.count
