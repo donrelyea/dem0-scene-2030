@@ -88,9 +88,12 @@ fragment float4 postFragment(
         acc += srcTex.sample(s, cuv + px).rgb;
         acc += srcTex.sample(s, cuv - px).rgb;
         acc /= 6.0;
-        float3 bright = max(acc - 0.55, 0.0);
-        col += bright * pBloom(u) * 1.4;
+        float3 bright = max(acc - 0.62, 0.0);
+        col += bright * pBloom(u) * 0.85;
     }
+
+    // Filmic shoulder so highlights keep palette color instead of clipping to white.
+    col = acesToneMap(col * 1.05);
 
     // Scanlines
     float scan = 0.5 + 0.5 * sin(cuv.y * res.y * 3.14159265);

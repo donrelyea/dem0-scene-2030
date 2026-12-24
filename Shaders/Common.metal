@@ -213,6 +213,25 @@ static inline float sdSphere(float3 p, float r) {
     return length(p) - r;
 }
 
+static inline float sdConeY(float3 p, float radius, float height) {
+    // IQ cone: base at y=0, tip at y=height.
+    float2 c = safeNormalize(float3(radius, height, 0.0), float3(0.0, 1.0, 0.0)).xy;
+    float2 q = height * float2(c.x / max(c.y, 1e-4), -1.0);
+    float2 w = float2(length(p.xz), p.y);
+    float2 a = w - q * clamp(dot(w, q) / max(dot(q, q), 1e-5), 0.0, 1.0);
+    float2 b = w - q * float2(clamp(w.x / max(q.x, 1e-4), 0.0, 1.0), 1.0);
+    float k = sign(q.y);
+    float d = min(dot(a, a), dot(b, b));
+    float s = max(k * (w.x * q.y - w.y * q.x), k * (w.y - q.y));
+    return sqrt(max(d, 0.0)) * sign(s);
+}
+
+static inline float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0));
+    float3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+    return clamp(mapped, 0.0, 1.0);
+}
+
 static inline float sdCapsule(float3 p, float3 a, float3 b, float r) {
     float3 pa = p - a;
     float3 ba = b - a;
