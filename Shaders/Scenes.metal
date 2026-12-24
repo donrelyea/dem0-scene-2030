@@ -10,49 +10,46 @@ vertex VertexOut fullscreenVertex(uint vid [[vertex_id]]) {
 
 // MARK: - Hilbert Torus
 
-float hilbertLattice(float2 uv, constant SceneUniforms &u) {
+float hilbertChannel(float2 uv) {
+    // Recursive square-meander / Hilbert-like orthogonal channels in torus UV.
     float2 p = uv;
     float d = 1e5;
     float scale = 1.0;
-    int iters = 3 + int(clamp(uFold(u) * 2.0, 0.0, 2.0));
-    for (int i = 0; i < 5; i++) {
-        if (i >= iters) break;
-        p = abs(p);
-        if (p.x < p.y) p = p.yx;
-        p -= float2(0.55, 0.35);
-        p = rot(p, 0.55 + uTwist(u) * 0.2 + 0.08 * float(i));
-        p *= 1.65;
-        scale *= 1.65;
-        float line = min(abs(p.x), abs(p.y)) / scale;
-        d = min(d, line);
+    for (int i = 0; i < 4; i++) {
+        float2 cell = floor(p);
+        float2 f = fract(p) - 0.5;
+        float h = hash21(cell + float(i) * 3.1);
+        if (h > 0.5) f.x = -f.x;
+        float path = min(abs(f.x), abs(f.y + 0.15 * (h - 0.5)));
+        // Orthogonal elbow
+        float elbow = abs(length(f - float2(sign(f.x) * 0.5, sign(f.y) * 0.5)) - 0.5);
+        d = min(d, min(path, elbow) / scale);
+        p = p * 2.0 + float2(0.5, 0.25);
+        scale *= 2.0;
     }
     return d;
 }
 
 float hilbertTorusDE(float3 p, constant SceneUniforms &u, thread float &trap) {
-    float majorR = 3.0;
-    float minorR = 1.25 + 0.04 * uAudioBass(u) * uModPulse(u);
-    // Inside the tube, distance to the wall is the negated solid torus SDF.
-    float wall = -sdTorus(p, float2(majorR, minorR));
-
-    float radial = length(p.xz);
-    float ang = atan2(p.z, p.x);
-    float tubeAng = atan2(p.y, radial - majorR);
-    float2 latticeUV = float2(ang * 2.4, tubeAng * 1.8);
-    latticeUV += float2(uCameraPhase(u) * 0.15, uWarp(u) * 0.2);
-    float lattice = hilbertLattice(latticeUV, u);
-    float tubeR = mix(0.018, 0.038, uTubeRadius(u));
-    // Thin orthogonal tubes sitting just inside the tunnel wall.
-    float tubes = (lattice - tubeR) * minorR;
-    float nearWall = wall - 0.10;
-    float latticeSolid = max(tubes, -nearWall);
-
-    trap = lattice;
-    return min(wall, latticeSolid);
+    float3 q = p;
+    q.yz = rot(q.yz, 0.52);
+    q.xz = rot(q.xz, uCameraPhase(u) * 0.18 + uTwist(u) * 0.15);
+    float majorR = 1.35;
+    float minorR = 0.52 * (1.0 + 0.06 * uAudioBass(u) * uModPulse(u));
+    float torus = sdTorus(q, float2(majorR, minorR));
+    float radial = length(q.xz);
+    float tor = atan2(q.z, q.x);
+    float pol = atan2(q.y, radial - majorR);
+    float2 uv = float2(tor * 1.6, pol * 1.15);
+    float channel = hilbertChannel(uv);
+    trap = channel;
+    // Recess the channels slightly into the torus skin.
+    float carved = torus + 0.035 * smoothstep(0.045, 0.0, channel);
+    return carved;
 }
 
 float3 tetraNormalHilbert(float3 p, constant SceneUniforms &u) {
-    float e = 0.0025;
+    float e = 0.0022;
     float2 k = float2(1.0, -1.0);
     float dummy;
     float3 n =
@@ -64,81 +61,66 @@ float3 tetraNormalHilbert(float3 p, constant SceneUniforms &u) {
 }
 
 float3 renderHilbert(float3 ro, float3 rd, constant SceneUniforms &u) {
-    float t = 0.05;
+    float t = 0.04;
     float trap = 0.0;
-    float glowAcc = 0.0;
     float hitTrap = 0.0;
     bool hit = false;
     float3 p = ro;
-    for (int i = 0; i < 64; i++) {
+    for (int i = 0; i < 72; i++) {
         p = ro + rd * t;
         float d = hilbertTorusDE(p, u, trap);
-        glowAcc += exp(-18.0 * abs(d)) * 0.006;
-        if (d < 0.0012 * (1.0 + t * 0.35)) {
+        if (d < 0.0012 * (1.0 + t * 0.3)) {
             hit = true;
             hitTrap = trap;
             break;
         }
-        t += clamp(d * 0.55, 0.004, 0.22);
-        if (t > 16.0) break;
+        t += clamp(d * 0.7, 0.004, 0.22);
+        if (t > 12.0) break;
     }
-    glowAcc = min(glowAcc, 0.22);
-    float3 col = pal(0.04, u) * 0.025;
+    float3 col = float3(0.01, 0.012, 0.02);
     if (hit) {
         float3 n = tetraNormalHilbert(p, u);
-        float ndl = clamp(dot(n, safeNormalize(float3(0.2, 0.5, -0.4), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
-        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.2);
-        float lattice = smoothstep(0.08, 0.0, hitTrap);
-        float3 base = pal(hitTrap * 1.4 + t * 0.03, u);
-        col = base * (0.10 + 0.55 * ndl);
-        col += pal(0.55, u) * lattice * (0.45 + 0.25 * uGlow(u));
-        col += pal(0.8, u) * fres * 0.28;
+        float ndl = clamp(dot(n, safeNormalize(float3(0.35, 0.7, -0.4), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.4);
+        float trace = smoothstep(0.05, 0.0, hitTrap);
+        float pulse = 0.55 + 0.45 * sin(uCameraPhase(u) * 2.0 + hitTrap * 20.0 + uPalettePhase(u));
+        col = pal(0.12, u) * (0.08 + 0.42 * ndl);
+        col += pal(0.55 + 0.2 * pulse, u) * trace * (0.7 + 0.3 * pulse);
+        col += pal(0.85, u) * fres * 0.35;
     }
-    col += pal(0.3, u) * glowAcc;
-    float fog = 1.0 - exp(-0.085 * t);
-    col = mix(col, pal(0.08, u) * 0.03, fog);
     return sanitizeRGB(col);
 }
 
 // MARK: - Organic L-System
 
 float lsystemDE(float3 p, constant SceneUniforms &u, thread float &trap) {
-    float sway = sin(uCameraPhase(u) * 0.7) * 0.08 * (0.4 + uAudioMid(u));
-    p.x += sway;
-    p.y += 0.85;
-
-    float bound = length(p) - 3.2;
-    if (bound > 0.45) {
-        trap = bound;
-        return bound;
-    }
-
-    trap = 1e5;
-    float scale = 1.0;
+    p.y += 0.15;
     float d = 1e5;
-    int folds = 5 + int(clamp(uFold(u) * 2.0, 0.0, 2.0));
-    float radius = mix(0.045, 0.08, uTubeRadius(u));
-    for (int i = 0; i < 7; i++) {
-        if (i >= folds) break;
-        float3 a = float3(0.0, 0.0, 0.0);
-        float3 b = float3(0.0, 0.72, 0.0);
-        float tube = sdCapsule(p, a, b, radius / scale) ;
-        d = min(d, tube);
+    float scale = 1.0;
+    float radius = 0.11;
+    trap = 1e5;
+    for (int i = 0; i < 5; i++) {
+        float3 a = float3(0.0, -0.15, 0.0);
+        float3 b = float3(0.0, 0.55, 0.0);
+        float tube = sdCapsule(p, a, b, radius);
+        float k = 0.08;
+        float h = clamp(0.5 + 0.5 * (tube - d) / k, 0.0, 1.0);
+        d = mix(tube, d, h) - k * h * (1.0 - h);
         p = abs(p);
         if (p.x < p.z) p.xz = p.zx;
-        p.xy = rot(p.xy, 0.62 + uTwist(u) * 0.18);
-        p.xz = rot(p.xz, 0.48 + 0.05 * uAudioHigh(u));
-        p -= float3(0.16, 0.62, 0.10) * (1.0 + 0.05 * uAudioBass(u));
-        p *= 1.38;
-        scale *= 1.38;
-        radius *= 0.78;
+        p.xy = rot(p.xy, 0.72 + uTwist(u) * 0.12 + 0.04 * float(i));
+        p.xz = rot(p.xz, 0.55 + 0.04 * uAudioHigh(u));
+        p.y -= 0.42;
+        p *= 1.42;
+        scale *= 1.42;
+        radius *= 0.72;
         trap = min(trap, length(p) / scale);
     }
     return d;
 }
 
 float3 tetraNormalLSystem(float3 p, constant SceneUniforms &u) {
-    float e = 0.003;
+    float e = 0.0025;
     float2 k = float2(1.0, -1.0);
     float dummy;
     float3 n =
@@ -152,34 +134,30 @@ float3 tetraNormalLSystem(float3 p, constant SceneUniforms &u) {
 float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
     float t = 0.04;
     float trap = 0.0;
-    float glowAcc = 0.0;
     float3 p = ro;
     bool hit = false;
     float hitTrap = 0.0;
-    for (int i = 0; i < 56; i++) {
+    for (int i = 0; i < 72; i++) {
         p = ro + rd * t;
         float d = lsystemDE(p, u, trap);
-        glowAcc += exp(-16.0 * max(d, 0.0)) * 0.005;
-        if (d < 0.0012 * (1.0 + t * 0.35)) {
+        if (d < 0.0012 * (1.0 + t * 0.3)) {
             hit = true;
             hitTrap = trap;
             break;
         }
-        t += clamp(d * 0.55, 0.004, 0.20);
-        if (t > 14.0) break;
+        t += clamp(d * 0.6, 0.004, 0.18);
+        if (t > 10.0) break;
     }
-    glowAcc = min(glowAcc, 0.18);
-    float3 col = float3(0.01, 0.012, 0.02);
+    float3 col = mix(float3(0.02, 0.015, 0.04), pal(0.15, u) * 0.12, clamp(rd.y * 0.5 + 0.4, 0.0, 1.0));
     if (hit) {
         float3 n = tetraNormalLSystem(p, u);
-        float ndl = clamp(dot(n, safeNormalize(float3(-0.3, 0.75, 0.35), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
-        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.4);
-        float3 base = pal(hitTrap * 0.8 + p.y * 0.05, u);
-        col = base * (0.16 + 0.70 * ndl);
-        col += pal(0.7, u) * fres * 0.40;
+        float ndl = clamp(dot(n, safeNormalize(float3(-0.25, 0.8, 0.35), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.2);
+        float tip = smoothstep(0.35, 0.05, hitTrap);
+        col = pal(hitTrap * 0.7 + p.y * 0.08, u) * (0.18 + 0.7 * ndl);
+        col += pal(0.7, u) * fres * 0.45;
+        col += pal(0.9, u) * tip * 0.35;
     }
-    col += pal(0.4, u) * glowAcc;
-    col = mix(col, float3(0.01, 0.012, 0.018), 1.0 - exp(-0.09 * t));
     return sanitizeRGB(col);
 }
 
@@ -258,50 +236,30 @@ float3 renderMandelbulb(float3 ro, float3 rd, constant SceneUniforms &u) {
 float ifsDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     trap = 1e5;
     float scale = 1.0;
-    int mode = int(uIfsMode(u) + 0.5);
-    float rotA = uCameraPhase(u) * 0.15 + uAudioMid(u) * 0.4;
+    float rotA = uCameraPhase(u) * 0.12 + uAudioMid(u) * 0.15;
     p.xy = rot(p.xy, rotA);
-    p.xz = rot(p.xz, rotA * 0.7);
-    int iters = 6 + int(uFold(u) * 3.0);
-    for (int i = 0; i < 10; i++) {
-        if (i >= iters) break;
+    for (int i = 0; i < 8; i++) {
         p = abs(p);
-        if (mode <= 0) {
-            // tetrahedral
-            if (p.x + p.y < 0.0) p.xy = -p.yx;
-            if (p.x + p.z < 0.0) p.xz = -p.zx;
-            if (p.y + p.z < 0.0) p.yz = -p.zy;
-        } else if (mode == 1) {
-            // octahedral
-            if (p.x < p.y) p.xy = p.yx;
-            if (p.x < p.z) p.xz = p.zx;
-            if (p.y < p.z) p.yz = p.zy;
-        } else {
-            // icosahedral-ish
-            float3 n = normalize(float3(1.0, 1.618, 0.0));
-            p -= 2.0 * min(0.0, dot(p, n)) * n;
-            n = normalize(float3(0.0, 1.0, 1.618));
-            p -= 2.0 * min(0.0, dot(p, n)) * n;
-            n = normalize(float3(1.618, 0.0, 1.0));
-            p -= 2.0 * min(0.0, dot(p, n)) * n;
-            p = abs(p);
-        }
-        p.xy = rot(p.xy, 0.35 + uTwist(u) * 0.25 + uAudioHigh(u) * 0.08);
-        p = p * 1.55 - float3(0.42, 0.62, 0.38) * (1.0 + 0.06 * uAudioBass(u) * uModPulse(u));
-        scale *= 1.55;
+        if (p.x < p.y) p.xy = p.yx;
+        if (p.x < p.z) p.xz = p.zx;
+        if (p.y < p.z) p.yz = p.zy;
+        float3 n1 = safeNormalize(float3(1.0, -1.0, 0.0), float3(1.0, 0.0, 0.0));
+        float3 n2 = safeNormalize(float3(1.0, 0.0, -1.0), float3(1.0, 0.0, 0.0));
+        p -= 2.0 * min(0.0, dot(p, n1)) * n1;
+        p -= 2.0 * min(0.0, dot(p, n2)) * n2;
+        p.xy = rot(p.xy, 0.18 + uTwist(u) * 0.08);
+        float sc = 1.85;
+        p = p * sc - (sc - 1.0) * float3(0.85, 0.65, 0.45);
+        scale *= sc;
         trap = min(trap, length(p) / scale);
     }
-    // Thin ribs and vault edges rather than a solid glowing mass.
-    float3 q = abs(p);
-    float column = min(q.x, q.z) / scale;
-    float arch = abs(length(float2(q.x, q.y - 0.15)) - 0.28) / scale;
-    float rib = min(column, arch);
-    float slab = (q.y - 0.02) / scale;
-    return min(rib, max(slab, column - 0.01));
+    float d = (length(p) - 0.55) / scale;
+    // Bound the jewel so the march stays stable.
+    return max(d, (length(p) - 1.4) / scale);
 }
 
 float3 tetraNormalIFS(float3 p, constant SceneUniforms &u) {
-    float e = 0.0022;
+    float e = 0.002;
     float2 k = float2(1.0, -1.0);
     float dummy;
     float3 n =
@@ -313,36 +271,32 @@ float3 tetraNormalIFS(float3 p, constant SceneUniforms &u) {
 }
 
 float3 renderIFS(float3 ro, float3 rd, constant SceneUniforms &u) {
-    float t = 0.0;
+    float t = 0.02;
     float trap = 0.0;
-    float glowAcc = 0.0;
     float3 p = ro;
     bool hit = false;
     float hitTrap = 0.0;
-    for (int i = 0; i < 60; i++) {
+    for (int i = 0; i < 80; i++) {
         p = ro + rd * t;
         float d = ifsDE(p, u, trap);
-        glowAcc += exp(-28.0 * abs(d)) * 0.004;
-        if (d < 0.0012 * (1.0 + t * 0.3)) {
+        if (d < 0.0010 * (1.0 + t * 0.25)) {
             hit = true;
             hitTrap = trap;
             break;
         }
-        t += clamp(d * 0.55, 0.003, 0.22);
-        if (t > 16.0) break;
+        t += clamp(d * 0.55, 0.0025, 0.16);
+        if (t > 8.0) break;
     }
-    glowAcc = min(glowAcc, 0.30);
     float3 col = float3(0.008, 0.008, 0.014);
     if (hit) {
         float3 n = tetraNormalIFS(p, u);
-        float ndl = clamp(dot(n, safeNormalize(float3(0.15, 0.85, 0.25), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
-        float glass = 0.5 + 0.5 * sin(hitTrap * 14.0 + p.y * 2.0);
-        col = pal(hitTrap * 1.6 + glass * 0.2, u) * (0.08 + 0.62 * ndl);
-        col += pal(0.55 + glass * 0.2, u) * glass * 0.22;
-        col += pal(0.8, u) * pow(max(1.0 - ndl, 1e-5), 2.0) * 0.18;
+        float ndl = clamp(dot(n, safeNormalize(float3(0.3, 0.75, -0.35), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.0);
+        float edge = smoothstep(0.25, 0.02, hitTrap);
+        col = pal(hitTrap * 2.2 + ndl * 0.15, u) * (0.16 + 0.7 * ndl);
+        col += pal(0.8, u) * edge * 0.45;
+        col += pal(0.55, u) * fres * 0.3;
     }
-    col += pal(0.35, u) * glowAcc * 0.45;
-    col = mix(col, float3(0.006, 0.006, 0.012), 1.0 - exp(-0.07 * t));
     return sanitizeRGB(col);
 }
 
@@ -534,31 +488,38 @@ float3 renderFractalTunnel(float2 uv, constant SceneUniforms &u) {
 
 // MARK: - Menger Sponge Cathedral
 
-float mengerDE(float3 p, constant SceneUniforms &u, thread float &trap) {
-    float fly = uCameraPhase(u);
-    p.xy = rot(p.xy, 0.15 * sin(fly * 0.2));
-    p = abs(p);
+float mengerColumn(float3 p) {
     float scale = 1.0;
-    trap = 1e5;
-    int iters = 3 + int(clamp(uFold(u) * 2.0, 0.0, 2.0));
-    for (int i = 0; i < 5; i++) {
-        if (i >= iters) break;
-        p = abs(p);
-        if (p.x < p.y) p.xy = p.yx;
-        if (p.x < p.z) p.xz = p.zx;
-        if (p.y < p.z) p.yz = p.zy;
-        p = p * 3.0 - float3(2.0, 2.0, 0.0);
-        if (p.z < -1.0) p.z += 2.0;
+    float3 q = p;
+    for (int i = 0; i < 3; i++) {
+        q = abs(q);
+        if (q.x < q.y) q.xy = q.yx;
+        if (q.x < q.z) q.xz = q.zx;
+        if (q.y < q.z) q.yz = q.zy;
+        q = q * 3.0 - float3(2.0, 2.0, 2.0);
+        if (q.z < -1.0) q.z += 2.0;
         scale *= 3.0;
-        trap = min(trap, length(p) / scale);
     }
-    float3 q = abs(p) - float3(1.0);
-    float d = (length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)) / scale;
+    float3 b = abs(q) - float3(1.0);
+    return (length(max(b, 0.0)) + min(max(b.x, max(b.y, b.z)), 0.0)) / scale;
+}
+
+float mengerDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float z = p.z;
+    float bay = fract(z / 2.4) * 2.4 - 1.2;
+    float3 colP = float3(abs(p.x) - 1.55, p.y + 0.15, bay);
+    float column = mengerColumn(colP * 1.15) / 1.15;
+    // Pointed gothic arch overhead.
+    float arch = abs(length(float2(p.x, p.y - 0.55)) - 1.15) - 0.08;
+    arch = max(arch, -(p.y - 0.15));
+    float floorD = p.y + 1.25;
+    float d = min(column, min(arch, floorD));
+    trap = column;
     return d;
 }
 
 float3 tetraNormalMenger(float3 p, constant SceneUniforms &u) {
-    float e = 0.0018;
+    float e = 0.002;
     float2 k = float2(1.0, -1.0);
     float dummy;
     float3 n =
@@ -576,30 +537,33 @@ float3 renderMenger(float3 ro, float3 rd, constant SceneUniforms &u) {
     float3 p = ro;
     bool hit = false;
     float hitTrap = 0.0;
-    for (int i = 0; i < 56; i++) {
+    for (int i = 0; i < 72; i++) {
         p = ro + rd * t;
         float d = mengerDE(p, u, trap);
-        float shaft = exp(-6.0 * length(p.xy)) * (0.004 + 0.006 * uGlow(u));
-        glowAcc += exp(-18.0 * abs(d)) * 0.004 + shaft;
-        if (d < 0.0012 * (1.0 + t * 0.3)) {
+        float shaft = exp(-3.5 * length(float2(p.x, p.y - 0.2))) * 0.006;
+        glowAcc += shaft;
+        if (d < 0.0012 * (1.0 + t * 0.25)) {
             hit = true;
             hitTrap = trap;
             break;
         }
-        t += clamp(d * 0.62, 0.004, 0.22);
-        if (t > 16.0) break;
+        t += clamp(d * 0.6, 0.004, 0.2);
+        if (t > 14.0) break;
     }
-    glowAcc = min(glowAcc, 0.24);
-    float3 col = float3(0.01, 0.008, 0.012);
+    glowAcc = min(glowAcc, 0.22);
+    float3 col = float3(0.012, 0.01, 0.016);
     if (hit) {
         float3 n = tetraNormalMenger(p, u);
-        float ndl = clamp(dot(n, safeNormalize(float3(0.15, 0.9, 0.2), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
-        float beam = pow(max(clamp(1.0 - length(p.xy) * 0.8, 0.0, 1.0), 1e-5), 2.0);
-        col = pal(hitTrap * 0.7, u) * (0.08 + 0.70 * ndl);
-        col += pal(0.62, u) * beam * (0.12 + 0.25 * uAudioMid(u));
+        float ndl = clamp(dot(n, safeNormalize(float3(0.1, 0.85, 0.3), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        float floorHit = step(p.y, -1.18);
+        float tile = smoothstep(0.04, 0.0, abs(fract(p.x * 1.4) - 0.5) - 0.46)
+            + smoothstep(0.04, 0.0, abs(fract(p.z * 1.4) - 0.5) - 0.46);
+        col = pal(hitTrap * 0.8 + 0.1, u) * (0.1 + 0.65 * ndl);
+        col += pal(0.55, u) * floorHit * tile * 0.25;
+        float rose = exp(-2.2 * length(float2(p.x, p.y - 0.4))) * smoothstep(2.0, 8.0, p.z - ro.z);
+        col += pal(0.75, u) * rose * 0.35;
     }
-    col += pal(0.45, u) * glowAcc * 0.55;
-    col = mix(col, float3(0.008, 0.006, 0.01), 1.0 - exp(-0.08 * t));
+    col += pal(0.6, u) * glowAcc;
     return sanitizeRGB(col);
 }
 
@@ -650,45 +614,38 @@ float allShockwaves(float radius, constant SceneUniforms &u) {
 
 // MARK: - Ferrofluid Orb
 
-float3 ferroConeSpace(float3 p, float3 dir) {
-    float3 up = abs(dir.y) > 0.95 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0);
-    float3 x = safeNormalize(cross(up, dir), float3(1.0, 0.0, 0.0));
-    float3 z = cross(dir, x);
-    return float3(dot(p, x), dot(p, dir), dot(p, z));
+float3 ferroDirection(int i) {
+    // 24 Fibonacci sphere directions.
+    float fi = float(i) + 0.5;
+    float y = 1.0 - 2.0 * fi / 24.0;
+    float r = sqrt(max(1.0 - y * y, 0.0));
+    float theta = 2.3999632 * fi;
+    return float3(cos(theta) * r, y, sin(theta) * r);
+}
+
+float ferroSpikeAmp(constant SceneUniforms &u) {
+    float drive = clamp(uDrumPulse(u) + uAudioBass(u) * 0.35, 0.0, 1.0);
+    return mix(0.42, 0.95, drive);
 }
 
 float ferrofluidDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     float3 q = p;
-    q.xz = rot(q.xz, uCameraPhase(u) * 0.18);
-    float sphereR = 0.85;
-    float d = length(q) - sphereR;
-    float drive = clamp(uDrumPulse(u) * 0.95 + uAudioBass(u) * 0.22 + uAudioHigh(u) * 0.16, 0.0, 1.0);
-    float height = 0.07 + drive * 0.48;
-    float baseR = 0.055 + drive * 0.025;
-    float phi = 1.6180339;
-    float tip = 0.0;
-    for (int i = 0; i < 12; i++) {
-        float sx = (i & 1) == 0 ? 1.0 : -1.0;
-        float sy = (i & 2) == 0 ? 1.0 : -1.0;
-        float3 raw;
-        if (i < 4) raw = float3(0.0, sy, sx * phi);
-        else if (i < 8) raw = float3(sx, sy * phi, 0.0);
-        else raw = float3(sx * phi, 0.0, sy);
-        float3 dir = safeNormalize(raw, float3(0.0, 1.0, 0.0));
-        float3 local = ferroConeSpace(q - dir * (sphereR - 0.02), dir);
-        float cone = sdConeY(local, baseR, height);
-        float k = 0.045;
-        float h = clamp(0.5 + 0.5 * (cone - d) / k, 0.0, 1.0);
-        float merged = mix(cone, d, h) - k * h * (1.0 - h);
-        if (cone < d) tip = max(tip, 0.35 + drive);
-        d = merged;
+    q.xz = rot(q.xz, uCameraPhase(u) * 0.15);
+    float r = length(q);
+    float3 n = safeNormalize(q, float3(0.0, 1.0, 0.0));
+    float spikes = 0.0;
+    for (int i = 0; i < 24; i++) {
+        float c = max(dot(n, ferroDirection(i)), 0.0);
+        spikes = max(spikes, pow(max(c, 1e-5), 14.0));
     }
-    trap = tip;
-    return d;
+    float radius = 0.78 + ferroSpikeAmp(u) * spikes;
+    trap = spikes;
+    // Radial displacement is not Euclidean; Lipschitz scale keeps tips from being skipped.
+    return (r - radius) * 0.28;
 }
 
 float3 tetraNormalFerro(float3 p, constant SceneUniforms &u) {
-    float e = 0.0015;
+    float e = 0.0016;
     float2 k = float2(1.0, -1.0);
     float dummy;
     float3 n =
@@ -704,33 +661,37 @@ float3 renderFerrofluid(float3 ro, float3 rd, constant SceneUniforms &u) {
     float trap = 0.0;
     float3 p = ro;
     bool hit = false;
-    for (int i = 0; i < 72; i++) {
+    for (int i = 0; i < 110; i++) {
         p = ro + rd * t;
+        float bound = length(p) - 2.5;
+        if (bound > 0.05) {
+            t += bound;
+            if (t > 10.0) break;
+            continue;
+        }
         float d = ferrofluidDE(p, u, trap);
-        if (d < 0.0010 * (1.0 + t * 0.3)) {
+        if (d < 0.0008 * (1.0 + t * 0.25)) {
             hit = true;
             break;
         }
-        t += clamp(d * 0.45, 0.002, 0.14);
-        if (t > 8.0) break;
+        t += clamp(d, 0.0015, 0.12);
+        if (t > 10.0) break;
     }
     float pulse = clamp(uDrumPulse(u), 0.0, 1.0);
-    float3 col = float3(0.008, 0.009, 0.014);
+    float3 col = float3(0.006, 0.007, 0.012);
     if (hit) {
         float3 n = tetraNormalFerro(p, u);
-        float3 light = safeNormalize(float3(0.45, 0.82, -0.32), float3(0.0, 1.0, 0.0));
+        float3 light = safeNormalize(float3(0.4, 0.85, -0.3), float3(0.0, 1.0, 0.0));
         float3 halfV = safeNormalize(light - rd, float3(0.0, 1.0, 0.0));
         float ndl = clamp(dot(n, light), 0.0, 1.0);
-        float spec = pow(max(dot(n, halfV), 1e-5), 64.0);
-        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 3.0);
-        float3 refl = reflect(rd, n);
-        float3 env = mix(float3(0.04, 0.045, 0.06), pal(0.45 + 0.25 * refl.y, u), 0.55);
-        float tip = clamp(trap, 0.0, 1.0);
-        col = env * (0.22 + 0.48 * ndl);
-        col += pal(0.2, u) * (0.10 + 0.16 * ndl);
-        col += float3(0.9) * spec * 0.7;
-        col += pal(0.7, u) * fres * (0.28 + 0.25 * pulse);
-        col += pal(0.9, u) * tip * (0.15 + 0.65 * pulse);
+        float spec = pow(max(dot(n, halfV), 1e-5), 72.0);
+        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.6);
+        float ridge = clamp(trap, 0.0, 1.0);
+        float3 metal = float3(0.04, 0.045, 0.055) * (0.35 + 0.65 * ndl);
+        col = metal;
+        col += pal(0.55 + ridge * 0.3, u) * fres * (0.55 + 0.35 * pulse);
+        col += float3(0.85) * spec * (0.45 + 0.4 * ridge);
+        col += pal(0.85, u) * ridge * (0.2 + 0.55 * pulse);
     }
     return sanitizeRGB(col);
 }
@@ -738,36 +699,39 @@ float3 renderFerrofluid(float3 ro, float3 rd, constant SceneUniforms &u) {
 // MARK: - Shockwave Cyber Terrain
 
 float terrainHeight(float2 xz, constant SceneUniforms &u) {
-    float h = 0.28 * sin(xz.x * 0.85 + uCameraPhase(u) * 0.15) * cos(xz.y * 0.7);
-    h += 0.12 * sin(xz.x * 2.1) * sin(xz.y * 1.8);
-    h += 0.05 * sin(xz.x * 4.4 + xz.y * 3.2);
+    float h = 0.55 * sin(xz.x * 0.55 + uCameraPhase(u) * 0.12) * cos(xz.y * 0.42);
+    h += 0.28 * sin(xz.x * 1.3) * sin(xz.y * 1.05);
+    float ridge = abs(sin(xz.x * 0.7) * cos(xz.y * 0.5));
+    h += ridge * 0.45;
     float r = length(xz);
-    h += 0.16 * allShockwaves(r, u);
+    h += 0.38 * allShockwaves(r, u);
     return h;
 }
 
 float terrainDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     float h = terrainHeight(p.xz, u);
     trap = h;
-    return (p.y - h) * 0.35;
+    return p.y - h;
 }
 
 float3 renderTerrain(float3 ro, float3 rd, constant SceneUniforms &u) {
-    float t = 0.05;
+    float t = 0.08;
     float prevT = t;
     float trap = 0.0;
     float3 p = ro;
     bool hit = false;
-    for (int i = 0; i < 64; i++) {
+    float prevSign = 1.0;
+    for (int i = 0; i < 80; i++) {
         p = ro + rd * t;
         float d = terrainDE(p, u, trap);
-        if (d < 0.0015 * (1.0 + t * 0.25)) {
+        if (d < 0.0 && prevSign > 0.0) {
             hit = true;
             break;
         }
+        prevSign = d;
         prevT = t;
-        t += clamp(d * 0.85, 0.008, 0.28);
-        if (t > 22.0) break;
+        t += max(0.03, 0.35 * max(d, 0.0));
+        if (t > 28.0) break;
     }
     if (hit) {
         float t0 = prevT;
@@ -775,31 +739,30 @@ float3 renderTerrain(float3 ro, float3 rd, constant SceneUniforms &u) {
         for (int b = 0; b < 4; b++) {
             float mid = 0.5 * (t0 + t1);
             float3 mp = ro + rd * mid;
-            float h = terrainHeight(mp.xz, u);
-            if (mp.y > h) t0 = mid; else t1 = mid;
+            if (mp.y > terrainHeight(mp.xz, u)) t0 = mid; else t1 = mid;
         }
         t = t1;
         p = ro + rd * t;
         trap = terrainHeight(p.xz, u);
     }
-    float3 sky = mix(float3(0.01, 0.012, 0.03), pal(0.62, u) * 0.18, smoothstep(-0.05, 0.25, rd.y));
-    float horizon = exp(-18.0 * abs(rd.y - 0.02));
-    float3 col = sky + pal(0.7, u) * horizon * 0.35;
+    float3 sky = mix(float3(0.015, 0.012, 0.04), pal(0.62, u) * 0.22, smoothstep(-0.02, 0.28, rd.y));
+    float horizon = exp(-14.0 * abs(rd.y));
+    float3 col = sky + pal(0.72, u) * horizon * 0.45;
     if (hit) {
         float2 g = p.xz;
-        float grid = smoothstep(0.035, 0.0, abs(fract(g.x * 1.2) - 0.5) - 0.47)
-            + smoothstep(0.035, 0.0, abs(fract(g.y * 1.2) - 0.5) - 0.47);
-        float hx = terrainHeight(g + float2(0.04, 0.0), u) - trap;
-        float hz = terrainHeight(g + float2(0.0, 0.04), u) - trap;
-        float3 n = safeNormalize(float3(-hx, 0.04, -hz), float3(0.0, 1.0, 0.0));
-        float ndl = clamp(dot(n, safeNormalize(float3(0.3, 0.8, 0.2), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        float grid = smoothstep(0.03, 0.0, abs(fract(g.x * 0.9) - 0.5) - 0.47)
+            + smoothstep(0.03, 0.0, abs(fract(g.y * 0.9) - 0.5) - 0.47);
+        float hx = terrainHeight(g + float2(0.05, 0.0), u) - trap;
+        float hz = terrainHeight(g + float2(0.0, 0.05), u) - trap;
+        float3 n = safeNormalize(float3(-hx, 0.05, -hz), float3(0.0, 1.0, 0.0));
+        float ndl = clamp(dot(n, safeNormalize(float3(0.25, 0.85, 0.2), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
         float wave = allShockwaves(length(g), u);
-        col = pal(0.08, u) * (0.04 + 0.16 * ndl);
-        col += pal(0.55, u) * grid * (0.55 + 0.25 * uGlow(u));
-        col += pal(0.9, u) * wave * (0.7 + uDrumPulse(u));
+        col = pal(0.1, u) * (0.06 + 0.28 * ndl);
+        col += pal(0.55, u) * grid * 0.55;
+        col += pal(0.9, u) * wave * (0.85 + uDrumPulse(u));
     }
-    float fog = 1.0 - exp(-0.045 * t);
-    col = mix(col, float3(0.015, 0.016, 0.03), fog * 0.65);
+    float fog = 1.0 - exp(-0.035 * t);
+    col = mix(col, pal(0.6, u) * 0.08, fog * 0.55);
     return sanitizeRGB(col);
 }
 
@@ -895,7 +858,7 @@ float3 renderArena(float3 ro, float3 rd, constant SceneUniforms &u) {
     for (int i = 0; i < 72; i++) {
         p = ro + rd * t;
         float d = arenaDE(p, u, trap);
-        if (d < 0.002 * (1.0 + t * 0.2)) {
+        if (d < 0.0014 * (1.0 + t * 0.18)) {
             hit = true;
             break;
         }
@@ -916,8 +879,10 @@ float3 renderArena(float3 ro, float3 rd, constant SceneUniforms &u) {
             col += pal(0.85, u) * sweep * (0.55 + uDrumPulse(u));
         } else {
             float level = max(trap - 0.2, 0.0);
-            col = pal(level * 0.8 + 0.15, u) * (0.22 + 0.7 * ndl);
-            col += pal(0.9, u) * (0.12 + level * 0.45 + uDrumPulse(u) * 0.4);
+            float cap = smoothstep(0.55, 0.9, n.y);
+            col = pal(level * 0.55 + p.y * 0.12 + uPalettePhase(u) * 0.05, u) * (0.28 + 0.72 * ndl);
+            col += pal(0.85, u) * cap * (0.55 + level * 0.4);
+            col += pal(0.7, u) * (0.08 + level * 0.25 + uDrumPulse(u) * 0.25);
         }
     }
     return sanitizeRGB(col);
@@ -1018,7 +983,14 @@ float3 renderSolarCore(float3 ro, float3 rd, constant SceneUniforms &u) {
     corona = min(corona, 0.22);
     float3 col = float3(0.006, 0.007, 0.012);
     float shock = allShockwaves(length(ro + rd * min(t, 5.0)), u);
-    col += pal(0.2 + trap, u) * corona * (0.45 + 0.25 * uAudioBass(u));
+    float limb = 0.0;
+    if (!hit) {
+        // Closest approach halo when the ray misses the sphere.
+        float3 closest = ro + rd * max(dot(-ro, rd), 0.0);
+        limb = exp(-3.2 * max(length(closest) - 0.72, 0.0));
+    }
+    col += pal(0.18, u) * (corona + limb * 0.35) * (0.7 + 0.3 * uAudioBass(u));
+    col += mix(float3(0.55, 0.28, 0.06), pal(0.22, u), 0.45) * limb * (0.55 + 0.25 * uDrumPulse(u));
     col += pal(0.7, u) * shock * (0.18 + uDrumPulse(u) * 0.25);
     if (hit) {
         float3 n = tetraNormalSolar(p, u);
@@ -1127,9 +1099,10 @@ float3 renderCyberVault(float2 uv, constant SceneUniforms &u) {
     floorCol += pal(0.85, u) * allShockwaves(abs(p.x) * 1.4 + z * 0.05, u) * (0.4 + uDrumPulse(u));
     col = mix(col, floorCol, floorMask);
     col += pal(0.15, u) * ceilMask * 0.08;
-    float fog = exp(-0.18 * z);
-    col = mix(pal(0.08, u) * 0.12, col, fog);
-    col += pal(0.9, u) * uDrumPulse(u) * 0.12;
+    float fog = exp(-0.28 * z);
+    col = mix(float3(0.01, 0.012, 0.02), col, fog);
+    col += pal(0.65, u) * bars * wall * 0.25;
+    col += pal(0.9, u) * uDrumPulse(u) * 0.08;
     return sanitizeRGB(col);
 }
 
@@ -1147,35 +1120,33 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     float3 ro;
     float3 ta;
     if (scene == 0) {
-        float ang = fly * 0.28;
-        float ring = 3.0;
-        ro = float3(cos(ang) * ring, 0.0, sin(ang) * ring);
-        ta = float3(cos(ang + 0.42) * ring, 0.02 * sin(fly * 0.4), sin(ang + 0.42) * ring);
-    } else if (scene == 1) {
         float ang = fly * 0.16;
-        ro = float3(sin(ang) * 4.4, 0.55 + 0.12 * sin(fly * 0.25), cos(ang) * 4.4);
-        ta = float3(0.0, 0.35, 0.0);
+        ro = float3(sin(ang) * 3.9, 1.15, -cos(ang) * 3.9);
+        ta = float3(0.0);
+    } else if (scene == 1) {
+        ro = float3(0.0, 0.25, -3.2);
+        ta = float3(0.0, 0.1, 0.0);
     } else if (scene == 2) {
         float drift = 0.15 * uAudioMid(u);
         ro = float3(sin(fly * 0.2) * (2.2 + drift), cos(fly * 0.17) * 0.6, cos(fly * 0.2) * (2.2 + drift));
         ta = float3(0.0);
     } else if (scene == 3) {
-        ro = float3(sin(fly * 0.12) * 0.25, 0.15 + cos(fly * 0.1) * 0.08, -3.6);
-        ta = float3(0.0, 0.2, 0.8);
+        ro = float3(0.0, 0.0, -2.9);
+        ta = float3(0.0);
     } else if (scene == 6) {
         float ang = fly * 0.28;
         ro = float3(sin(ang) * 2.4, 0.35 * sin(fly * 0.33), cos(ang) * 2.4);
         ta = float3(0.0);
     } else if (scene == 8) {
-        ro = float3(0.08 * sin(fly * 0.1), 0.05, -3.4 + 0.1 * sin(fly * 0.07));
-        ta = float3(0.0, 0.05, 1.2);
+        float z = fly * 0.55;
+        ro = float3(0.0, -0.35, z);
+        ta = float3(0.0, 0.15, z + 4.0);
     } else if (scene == 10) {
-        float ang = fly * 0.10;
-        ro = float3(sin(ang) * 2.7, 0.35, -cos(ang) * 2.7);
+        ro = float3(0.0, 0.35, -3.6);
         ta = float3(0.0);
     } else if (scene == 11) {
-        ro = float3(0.0, 1.55, -3.4 + 0.12 * sin(fly * 0.08));
-        ta = float3(0.0, 0.15, 3.2);
+        ro = float3(0.0, 2.1, -4.2);
+        ta = float3(0.0, 0.2, 4.0);
     } else if (scene == 14) {
         ro = float3(0.0, 6.0, -12.0);
         ta = float3(0.0, 1.0, 0.0);
@@ -1188,12 +1159,14 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
         ta = float3(0.0, 0.0, 0.4);
     }
     float zoom = 1.35 - 0.25 * uPulsate(u) * uModPulse(u) * uAudioBass(u);
-    if (scene == 0) zoom = 1.05;
-    if (scene == 1) zoom = 1.25;
-    if (scene == 3) zoom = 1.15;
-    if (scene == 10) zoom = 1.18;
+    if (scene == 0) zoom = 1.15;
+    if (scene == 1) zoom = 1.2;
+    if (scene == 3) zoom = 1.25;
+    if (scene == 8) zoom = 1.05;
+    if (scene == 10) zoom = 1.22;
+    if (scene == 11) zoom = 1.15;
     if (scene == 14) zoom = 1.05;
-    if (scene == 16) zoom = 1.28;
+    if (scene == 16) zoom = 1.22;
     float3 rd = cameraRay(uv, ro, ta, zoom);
     if (scene == 0) return renderHilbert(ro, rd, u);
     if (scene == 1) return renderLSystem(ro, rd, u);
