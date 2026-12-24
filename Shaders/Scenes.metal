@@ -725,13 +725,14 @@ float3 renderFerrofluid(float3 ro, float3 rd, constant SceneUniforms &u) {
         float spec = pow(max(dot(n, halfV), 1e-5), 48.0);
         float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.1);
         float ridge = clamp(trap, 0.0, 1.0);
-        float3 metal = float3(0.055, 0.06, 0.075) * (0.42 + 0.7 * ndl + 0.28 * fillN);
+        float3 tint = pal(0.48 + ridge * 0.22 + pulse * 0.18, u);
+        float3 metal = mix(float3(0.055, 0.06, 0.075), tint * 0.22, 0.35 + 0.45 * pulse) * (0.42 + 0.7 * ndl + 0.28 * fillN);
         col = metal;
-        col += pal(0.52 + ridge * 0.28, u) * fres * (0.85 + 0.3 * pulse);
-        col += float3(0.92) * spec * (0.55 + 0.35 * ridge);
-        col += pal(0.82, u) * ridge * (0.28 + 0.5 * pulse);
-        col += pal(0.35, u) * fillN * 0.12;
-        col += pal(0.2, u) * uFerroCore(u) * (0.16 + 0.2 * (1.0 - ridge));
+        col += tint * fres * (0.95 + 0.85 * pulse);
+        col += mix(tint, pal(0.78, u), 0.35) * spec * (0.42 + 0.7 * pulse + 0.25 * ridge);
+        col += pal(0.82 + pulse * 0.1, u) * ridge * (0.38 + 0.85 * pulse);
+        col += pal(0.35, u) * fillN * 0.16;
+        col += pal(0.2 + pulse * 0.25, u) * uFerroCore(u) * (0.18 + 0.28 * pulse + 0.2 * (1.0 - ridge));
     }
     return sanitizeRGB(col);
 }
@@ -760,23 +761,20 @@ float3 renderTerrain(float3 ro, float3 rd, constant SceneUniforms &u) {
     float trap = 0.0;
     float3 p = ro;
     bool hit = false;
-    float prevSign = 1.0;
-    for (int i = 0; i < 140; i++) {
+    for (int i = 0; i < 160; i++) {
         p = ro + rd * t;
-        float d = terrainDE(p, u, trap);
-        if (d < 0.0 && prevSign > 0.0) {
+        if (p.y < terrainHeight(p.xz, u)) {
             hit = true;
             break;
         }
-        prevSign = d;
         prevT = t;
-        t += min(0.25, max(0.02, 0.22 * max(d, 0.0)));
-        if (t > 28.0) break;
+        t += 0.06 + 0.012 * t;
+        if (t > 36.0) break;
     }
     if (hit) {
         float t0 = prevT;
         float t1 = t;
-        for (int b = 0; b < 4; b++) {
+        for (int b = 0; b < 5; b++) {
             float mid = 0.5 * (t0 + t1);
             float3 mp = ro + rd * mid;
             if (mp.y > terrainHeight(mp.xz, u)) t0 = mid; else t1 = mid;
@@ -785,7 +783,7 @@ float3 renderTerrain(float3 ro, float3 rd, constant SceneUniforms &u) {
         p = ro + rd * t;
         trap = terrainHeight(p.xz, u);
     }
-    float3 sky = mix(float3(0.08, 0.10, 0.16), pal(0.62, u) * 0.34, smoothstep(-0.08, 0.28, rd.y));
+    float3 sky = mix(float3(0.10, 0.14, 0.22), pal(0.62, u) * 0.38, smoothstep(-0.08, 0.28, rd.y));
     float horizon = exp(-14.0 * abs(rd.y));
     float3 horizonCol = sky + pal(0.72, u) * horizon * 0.55;
     float3 col = horizonCol;
@@ -796,14 +794,16 @@ float3 renderTerrain(float3 ro, float3 rd, constant SceneUniforms &u) {
         float hx = terrainHeight(g + float2(0.05, 0.0), u) - trap;
         float hz = terrainHeight(g + float2(0.0, 0.05), u) - trap;
         float3 n = safeNormalize(float3(-hx, 0.05, -hz), float3(0.0, 1.0, 0.0));
+        n.y = max(n.y, 0.2);
+        n = safeNormalize(n, float3(0.0, 1.0, 0.0));
         float ndl = clamp(dot(n, safeNormalize(float3(0.25, 0.85, 0.2), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
         float facing = clamp(dot(n, -rd), 0.0, 1.0);
         float wave = allShockwaves(length(g), u);
-        float lit = 0.34 + 0.4 * max(ndl, 0.0) + 0.16 * facing;
+        float lit = 0.42 + 0.38 * max(ndl, 0.0) + 0.18 * facing;
         col = pal(0.18, u) * lit;
-        col += pal(0.55, u) * grid * 0.62;
+        col += pal(0.55, u) * grid * 0.7;
         col += pal(0.9, u) * wave * (0.85 + uDrumPulse(u));
-        col = max(col, horizonCol * 0.55);
+        col = max(col, horizonCol * 0.62);
     }
     float fog = 1.0 - exp(-0.035 * t);
     col = mix(col, horizonCol, fog * 0.62);
