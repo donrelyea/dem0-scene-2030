@@ -17,11 +17,11 @@ final class VisualMotionTests: XCTestCase {
         preset.scene.cameraSpeed = 1.0
         engine.step(dt: dt, preset: preset, audio: .zero)
         let after = engine.phases.cameraPhase
-        let expected = dt * (0.35 + 1.0)
+        let expected: Float = dt * (0.35 + 1.0)
         XCTAssertEqual(after - before, expected, accuracy: 0.0002)
         XCTAssertLessThan(after - before, 0.05, "A speed change teleported camera phase")
 
-        let jumped = 60 * (0.35 + 1.0)
+        let jumped: Float = 60 * (0.35 + 1.0)
         XCTAssertGreaterThan(abs(jumped - after), 10, "Phase still looks like time * speed")
     }
 
