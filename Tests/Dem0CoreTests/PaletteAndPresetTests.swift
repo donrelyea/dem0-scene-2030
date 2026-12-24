@@ -55,7 +55,11 @@ final class PaletteAndPresetTests: XCTestCase {
 
     func testEightCuratedPalettePresets() {
         XCTAssertEqual(PalettePreset.allCases.count, 8)
-        XCTAssertEqual(SceneKind.allCases.count, 19)
+        XCTAssertEqual(SceneKind.allCases.count, 20)
+        XCTAssertEqual(SceneKind.lSystemTree.rawValue, 19)
+        XCTAssertEqual(SceneKind.lSystemTree.title, "L-System Tree")
+        XCTAssertFalse(VisualizerPreset.recommendedGroove(for: .lSystemTree).isEmpty)
+        XCTAssertFalse(VisualizerPreset.recommendedGroove(for: .shockwaveTerrain).isEmpty)
     }
 
     func testPalettePresetsProduceDistinctFullColorGradients() {

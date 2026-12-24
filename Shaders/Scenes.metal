@@ -198,6 +198,210 @@ float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
     return sanitizeRGB(col);
 }
 
+// MARK: - Standalone L-System Tree (no kaleidoscope)
+
+float lsystemTreeGrowth(constant SceneUniforms &u) {
+    // ~5s bloom wave, starting lush so the default snapshot lands in a full crown.
+    float bloom = 0.5 + 0.5 * cos(uTime(u) * 1.25663706);
+    float level = mix(2.2, 5.8, bloom);
+    level += 0.28 * clamp(uAudioBass(u), 0.0, 1.0) + 0.34 * clamp(uDrumPulse(u), 0.0, 1.0);
+    return clamp(level, 2.2, 5.8);
+}
+
+float3 lsystemTreeSide(float3 dir) {
+    float3 up = abs(dir.y) < 0.92 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+    return safeNormalize(cross(dir, up), float3(1.0, 0.0, 0.0));
+}
+
+float3 lsystemTreeChildDir(float3 dir, float3 side, float az, float tilt) {
+    float3 bitangent = safeNormalize(cross(dir, side), float3(0.0, 0.0, 1.0));
+    float3 axis = safeNormalize(cos(az) * side + sin(az) * bitangent, side);
+    return safeNormalize(dir * cos(tilt) + axis * sin(tilt), dir);
+}
+
+float lsystemTreeSegLen(int gen) {
+    if (gen <= 1) return 0.78;
+    if (gen == 2) return 0.58;
+    if (gen == 3) return 0.44;
+    if (gen == 4) return 0.34;
+    return 0.26;
+}
+
+float lsystemTreeReach(int gen) {
+    float reach = 0.08;
+    for (int g = gen + 1; g <= 5; g++) {
+        reach += lsystemTreeSegLen(g);
+    }
+    return reach;
+}
+
+void lsystemTreeConsider(thread float &d, thread float &trap, float cone, float gen) {
+    if (cone < d) {
+        d = cone;
+        trap = gen;
+    }
+}
+
+float lsystemTreeDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float sway = 0.028 * sin(uCameraPhase(u) * 0.9);
+    p.xz = rot(p.xz, sway);
+
+    float bound = length(p - float3(0.0, 0.05, 0.0)) - 2.45;
+    float ground = p.y + 1.38;
+    if (bound > 0.18) {
+        trap = ground < bound ? -1.0 : 0.0;
+        return min(bound, ground);
+    }
+
+    float growthLevel = lsystemTreeGrowth(u);
+    float twist = lsystemWrap(uTwist(u));
+    float d = 1e5;
+    trap = 0.0;
+
+    float3 trunkA = float3(0.0, -1.35, 0.0);
+    float3 trunkDir = float3(0.0, 1.0, 0.0);
+    float trunkLen = 1.05;
+    float3 trunkB = trunkA + trunkDir * trunkLen;
+    lsystemTreeConsider(d, trap, sdRoundCone(p, trunkA, trunkB, 0.13, 0.08), 0.0);
+
+    float3 posS[7];
+    float3 dirS[7];
+    float3 sideS[7];
+    float radS[7];
+    int genS[7];
+    int childS[7];
+
+    posS[0] = trunkB;
+    dirS[0] = trunkDir;
+    sideS[0] = float3(1.0, 0.0, 0.0);
+    radS[0] = 0.08;
+    genS[0] = 0;
+    childS[0] = 0;
+    int sp = 1;
+
+    for (int iter = 0; iter < 420; iter++) {
+        if (sp <= 0) break;
+        int top = sp - 1;
+        int gen = genS[top];
+        int child = childS[top];
+        if (child >= 3 || gen >= 5) {
+            if (gen >= 4 && growthLevel > 4.6) {
+                float budR = mix(0.022, 0.034, clamp((growthLevel - 4.6) / 1.2, 0.0, 1.0));
+                lsystemTreeConsider(d, trap, length(p - posS[top]) - budR, 5.0);
+            }
+            sp--;
+            continue;
+        }
+
+        childS[top] = child + 1;
+        int nextGen = gen + 1;
+        float grow = clamp(growthLevel - float(nextGen), 0.0, 1.0);
+        if (grow < 0.001) continue;
+
+        float az = float(child) * 2.0943951 + twist * 0.42 + 0.19 * float(nextGen);
+        float tilt = 0.52 + 0.016 * float(nextGen);
+        float3 dir = lsystemTreeChildDir(dirS[top], sideS[top], az, tilt);
+        float len = max(lsystemTreeSegLen(nextGen) * grow, 0.02);
+        float r1 = max(radS[top], 0.020);
+        float r2 = max(r1 * 0.62, 0.020);
+        float3 a = posS[top];
+        float3 b = a + dir * len;
+        float skip = length(p - a) - len - r1;
+        if (skip < d + 0.04) {
+            lsystemTreeConsider(d, trap, sdRoundCone(p, a, b, r1, r2), float(nextGen));
+        }
+
+        if (grow > 0.985 && nextGen < 5 && sp < 7) {
+            float reach = lsystemTreeReach(nextGen) + r2;
+            if (length(p - b) - reach < d + 0.06) {
+                posS[sp] = b;
+                dirS[sp] = dir;
+                sideS[sp] = lsystemTreeSide(dir);
+                radS[sp] = r2;
+                genS[sp] = nextGen;
+                childS[sp] = 0;
+                sp++;
+            }
+        } else if (nextGen >= 5 && grow > 0.45 && growthLevel > 4.8) {
+            float budR = mix(0.020, 0.032, grow);
+            lsystemTreeConsider(d, trap, length(p - b) - budR, 5.0);
+        }
+    }
+
+    if (ground < d) {
+        d = ground;
+        trap = -1.0;
+    }
+    return d;
+}
+
+float3 tetraNormalLSystemTree(float3 p, constant SceneUniforms &u) {
+    float e = 0.0024;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * lsystemTreeDE(p + k.xyy * e, u, dummy) +
+        k.yyx * lsystemTreeDE(p + k.yyx * e, u, dummy) +
+        k.yxy * lsystemTreeDE(p + k.yxy * e, u, dummy) +
+        k.xxx * lsystemTreeDE(p + k.xxx * e, u, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
+}
+
+float3 renderLSystemTree(float3 ro, float3 rd, constant SceneUniforms &u) {
+    float t = 0.04;
+    float trap = 0.0;
+    float3 p = ro;
+    bool hit = false;
+    float hitGen = 0.0;
+    for (int i = 0; i < 96; i++) {
+        p = ro + rd * t;
+        float d = lsystemTreeDE(p, u, trap);
+        if (d < 0.0010 * (1.0 + t * 0.22)) {
+            hit = true;
+            hitGen = trap;
+            break;
+        }
+        t += clamp(d * 0.62, 0.0024, 0.16);
+        if (t > 12.0) break;
+    }
+
+    float skyT = clamp(rd.y * 0.55 + 0.42, 0.0, 1.0);
+    float3 sky = mix(pal(0.04, u) * 0.10, pal(0.38, u) * 0.20, skyT);
+    sky += pal(0.72, u) * exp(-18.0 * abs(rd.y + 0.02)) * 0.12;
+    float3 col = sky;
+
+    if (hit) {
+        if (hitGen < -0.5) {
+            float3 n = float3(0.0, 1.0, 0.0);
+            float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.4);
+            float radial = length(p.xz);
+            float glow = exp(-1.8 * radial);
+            float mirror = 0.5 + 0.5 * sin(p.x * 3.4 + p.z * 2.6 + uCameraPhase(u) * 0.4);
+            col = pal(0.08, u) * 0.12;
+            col += pal(0.22, u) * glow * 0.38;
+            col += pal(0.48 + 0.18 * mirror, u) * fres * 0.28;
+            col += pal(0.70, u) * glow * fres * 0.16;
+        } else {
+            float3 n = tetraNormalLSystemTree(p, u);
+            float3 key = safeNormalize(float3(0.38, 0.84, -0.30), float3(0.0, 1.0, 0.0));
+            float3 rimL = safeNormalize(float3(-0.55, 0.22, 0.62), float3(0.0, 1.0, 0.0));
+            float3 halfV = safeNormalize(key - rd, float3(0.0, 1.0, 0.0));
+            float ndl = clamp(dot(n, key), 0.0, 1.0);
+            float rim = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.1);
+            float spec = pow(max(dot(n, halfV), 1e-5), 34.0);
+            float heightT = clamp((p.y + 1.35) / 2.80, 0.0, 1.0);
+            float hue = clamp(0.08 + 0.78 * heightT + hitGen * 0.035, 0.04, 0.96);
+            float tip = smoothstep(3.6, 5.0, hitGen);
+            col = pal(hue, u) * (0.28 + 0.74 * ndl);
+            col += pal(clamp(hue + 0.10, 0.0, 1.0), u) * spec * 0.38;
+            col += pal(clamp(hue + 0.18, 0.0, 1.0), u) * rim * 0.52;
+            col += pal(0.92, u) * tip * (0.62 + 0.28 * uDrumPulse(u) + 0.18 * uGlow(u));
+            col += pal(clamp(hue + 0.28, 0.0, 1.0), u) * clamp(dot(n, rimL), 0.0, 1.0) * 0.16;
+        }
+    }
+    return sanitizeRGB(col);
+}
+
 // MARK: - Mandelbulb
 
 float mandelbulbDE(float3 pos, float power, thread float &trap) {
@@ -760,13 +964,45 @@ float3 renderFerrofluid(float3 ro, float3 rd, constant SceneUniforms &u) {
 
 // MARK: - Shockwave Cyber Terrain
 
+float terrainRidged(float2 xz, float t) {
+    float sum = 0.0;
+    float amp = 0.54;
+    float freq = 0.36;
+    float norm = 0.0;
+    float2 p = xz;
+    for (int i = 0; i < 5; i++) {
+        float n = noise(float3(p * freq, t * 0.035 + float(i) * 1.73));
+        float ridge = 1.0 - abs(n * 2.0 - 1.0);
+        ridge *= ridge;
+        sum += ridge * amp;
+        norm += amp;
+        amp *= 0.50;
+        freq *= 2.08;
+        p = rot(p, 0.51 + 0.09 * float(i));
+    }
+    return sum / max(norm, 1e-4);
+}
+
 float terrainHeight(float2 xz, constant SceneUniforms &u) {
-    float h = 0.55 * sin(xz.x * 0.55 + uCameraPhase(u) * 0.12) * cos(xz.y * 0.42);
-    h += 0.28 * sin(xz.x * 1.3) * sin(xz.y * 1.05);
-    float ridge = abs(sin(xz.x * 0.7) * cos(xz.y * 0.5));
-    h += ridge * 0.45;
+    float t = uCameraPhase(u);
+    float mountains = terrainRidged(xz + float2(t * 0.04, -t * 0.03), t);
+    float canyonField = terrainRidged(xz * 0.52 + float2(7.4, 3.1), t * 0.6);
+    mountains -= 0.30 * (1.0 - canyonField) * (1.0 - canyonField);
+    float terraces = floor(mountains * 8.0 + 0.0001) / 8.0;
+    mountains = mix(mountains, terraces, 0.40);
+
+    float sub = clamp(uAudioSub(u), 0.0, 1.0);
+    float bass = clamp(uAudioBass(u), 0.0, 1.0);
+    float drum = clamp(uDrumPulse(u), 0.0, 1.0);
+    float pump = 0.72 + 0.20 * sub + 0.26 * bass + 0.30 * drum;
+    pump += 0.10 * clamp(uPulsate(u), 0.0, 1.0) * clamp(uModPulse(u), 0.0, 1.0);
+    float h = max(mountains, 0.0) * 1.12 * pump;
+
     float r = length(xz);
-    h += 0.38 * allShockwaves(r, u);
+    float mid = clamp(uAudioMid(u), 0.0, 1.0);
+    float high = clamp(uAudioHigh(u), 0.0, 1.0);
+    float ripple = allShockwaves(r, u) * (0.18 + 0.42 * mid + 0.34 * high + 0.18 * clamp(uWarp(u), 0.0, 1.0));
+    h += ripple;
     return h;
 }
 
@@ -789,7 +1025,7 @@ float3 renderTerrain(float3 ro, float3 rd, constant SceneUniforms &u) {
             break;
         }
         prevT = t;
-        t += 0.06 + 0.012 * t;
+        t += 0.048 + 0.010 * t;
         if (t > 36.0) break;
     }
     if (hit) {
@@ -817,14 +1053,27 @@ float3 renderTerrain(float3 ro, float3 rd, constant SceneUniforms &u) {
         float3 n = safeNormalize(float3(-hx, 0.05, -hz), float3(0.0, 1.0, 0.0));
         n.y = max(n.y, 0.2);
         n = safeNormalize(n, float3(0.0, 1.0, 0.0));
-        float ndl = clamp(dot(n, safeNormalize(float3(0.25, 0.85, 0.2), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        float3 sun = safeNormalize(float3(0.28, 0.86, 0.22), float3(0.0, 1.0, 0.0));
+        float ndl = clamp(dot(n, sun), 0.0, 1.0);
         float facing = clamp(dot(n, -rd), 0.0, 1.0);
+        float rim = pow(max(1.0 - facing, 1e-5), 2.2) * smoothstep(0.35, 0.92, n.y + 0.15);
         float wave = allShockwaves(length(g), u);
-        float lit = 0.42 + 0.38 * max(ndl, 0.0) + 0.18 * facing;
-        col = pal(0.18, u) * lit;
-        col += pal(0.55, u) * grid * 0.7;
-        col += pal(0.9, u) * wave * (0.85 + uDrumPulse(u));
-        col = max(col, horizonCol * 0.62);
+        float hNorm = clamp((trap + 0.08) / 1.65, 0.0, 1.0);
+        float hue = mix(0.02, 0.95, hNorm);
+        float mid = clamp(uAudioMid(u), 0.0, 1.0);
+        float high = clamp(uAudioHigh(u), 0.0, 1.0);
+        float contour = abs(fract(trap * 7.5) - 0.5);
+        float neon = smoothstep(0.085, 0.012, contour);
+        float elevRing = 0.5 + 0.5 * sin(trap * 26.0 - uTime(u) * 2.4 - length(g) * 1.1);
+        elevRing *= 0.12 + 0.50 * mid + 0.38 * high;
+        float lit = 0.34 + 0.46 * ndl + 0.16 * facing;
+        col = pal(hue, u) * lit;
+        col += pal(mix(0.45, 0.98, hNorm), u) * neon * (0.55 + 0.45 * uGlow(u));
+        col += pal(0.88, u) * elevRing * 0.42;
+        col += pal(0.62, u) * grid * 0.38;
+        col += pal(0.92, u) * wave * (0.85 + uDrumPulse(u) + 0.25 * mid);
+        col += pal(0.97, u) * rim * (0.28 + 0.22 * hNorm);
+        col = max(col, horizonCol * 0.55);
     }
     float fog = 1.0 - exp(-0.035 * t);
     col = mix(col, horizonCol, fog * 0.62);
@@ -1266,8 +1515,8 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
         ro = float3(0.0, 0.35, -3.6);
         ta = float3(0.0);
     } else if (scene == 11) {
-        ro = float3(0.0, 2.1, -4.2);
-        ta = float3(0.0, 0.2, 4.0);
+        ro = float3(0.0, 2.55, -4.2);
+        ta = float3(0.0, 0.35, 4.0);
     } else if (scene == 14) {
         float ang = fly * 0.11;
         ro = float3(sin(ang) * 12.0, 5.8 + 0.35 * sin(fly * 0.37), -cos(ang) * 12.0);
@@ -1276,6 +1525,11 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
         float ang = fly * 0.12;
         ro = float3(sin(ang) * 2.8, 0.2 * sin(fly * 0.2), cos(ang) * 2.8);
         ta = float3(0.0);
+    } else if (scene == 19) {
+        float3 focus = float3(0.0, 0.1, 0.0);
+        float ang = fly * 0.14;
+        ta = focus;
+        ro = focus + float3(sin(ang) * 3.8, 0.04 * sin(fly * 0.21), -cos(ang) * 3.8);
     } else {
         ro = float3(sin(fly * 0.12) * 0.5, cos(fly * 0.1) * 0.4, -2.8 + 0.2 * sin(fly * 0.07));
         ta = float3(0.0, 0.0, 0.4);
@@ -1289,6 +1543,7 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     if (scene == 11) zoom = 1.15;
     if (scene == 14) zoom = 1.05;
     if (scene == 16) zoom = 1.22;
+    if (scene == 19) zoom = 1.42;
     float2 sampleUV = uv;
     if (scene == 1) {
         float warp = clamp(uWarp(u), 0.0, 1.0);
@@ -1310,6 +1565,7 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     if (scene == 11) return renderTerrain(ro, rd, u);
     if (scene == 14) return renderArena(ro, rd, u);
     if (scene == 16) return renderSolarCore(ro, rd, u);
+    if (scene == 19) return renderLSystemTree(ro, rd, u);
     return renderApollonian(ro, rd, u);
 }
 
