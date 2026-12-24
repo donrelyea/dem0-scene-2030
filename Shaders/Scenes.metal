@@ -93,32 +93,41 @@ float3 renderHilbert(float3 ro, float3 rd, constant SceneUniforms &u) {
 
 // MARK: - Organic L-System
 
+float lsystemWrap(float angle) {
+    return angle - 6.2831853 * floor(angle / 6.2831853);
+}
+
 float lsystemDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     float phase = uCameraPhase(u);
-    float grow = 0.62 + 0.38 * (0.5 + 0.5 * sin(phase * 0.85));
-    grow *= 1.0 + 0.18 * uPulsate(u) * uAudioBass(u);
-    float sway = 0.10 * sin(phase * 1.15) + 0.06 * uAudioBass(u) * sin(phase * 2.1);
+    float breath = 0.5 + 0.5 * sin(phase * 0.55);
+    float bass = clamp(uAudioBass(u), 0.0, 1.0);
+    float pulsate = clamp(uPulsate(u), 0.0, 1.0);
+    // Breathing stays inside a visible range even under sustained bass.
+    float grow = clamp(0.72 + 0.26 * breath + 0.06 * pulsate * bass, 0.68, 1.02);
+    float sway = 0.08 * sin(phase * 1.05) + 0.04 * bass * sin(phase * 1.7);
     p.xy = rot(p.xy, sway);
     p.xz = rot(p.xz, sway * 0.65);
     p.y += 0.15;
     float d = 1e5;
     float scale = 1.0;
-    float radius = 0.11;
+    float radius = 0.12;
     trap = 1e5;
-    int generations = 4 + int(clamp(uFold(u) * 2.0, 0.0, 1.0));
+    float fold = clamp(uFold(u), 0.0, 1.0);
+    int generations = 4 + int(fold * 1.0 + 0.001);
+    float twist = lsystemWrap(uTwist(u));
     for (int i = 0; i < 5; i++) {
         if (i >= generations) break;
-        float sprout = clamp(grow * 1.15 - 0.12 * float(i), 0.18, 1.0);
+        float sprout = clamp(grow * 1.12 - 0.10 * float(i), 0.42, 1.0);
         float3 a = float3(0.0, -0.15, 0.0);
-        float3 b = float3(0.0, 0.18 + 0.42 * sprout, 0.0);
-        float tube = sdCapsule(p, a, b, radius * (0.75 + 0.25 * sprout));
+        float3 b = float3(0.0, 0.22 + 0.40 * sprout, 0.0);
+        float tube = sdCapsule(p, a, b, radius * (0.82 + 0.18 * sprout));
         float k = 0.08;
         float h = clamp(0.5 + 0.5 * (tube - d) / k, 0.0, 1.0);
         d = mix(tube, d, h) - k * h * (1.0 - h);
         p = abs(p);
         if (p.x < p.z) p.xz = p.zx;
-        p.xy = rot(p.xy, 0.72 + uTwist(u) * 0.12 + 0.04 * float(i));
-        p.xz = rot(p.xz, 0.55 + 0.04 * uAudioHigh(u));
+        p.xy = rot(p.xy, 0.72 + 0.08 * sin(twist) + 0.04 * float(i));
+        p.xz = rot(p.xz, 0.55 + 0.03 * clamp(uAudioHigh(u), 0.0, 1.0));
         p.y -= 0.42;
         p *= 1.42;
         scale *= 1.42;
@@ -141,13 +150,21 @@ float3 tetraNormalLSystem(float3 p, constant SceneUniforms &u) {
 }
 
 float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
-    float sides = 3.0 + floor(uWarp(u) * 5.0);
+    float warp = clamp(uWarp(u), 0.0, 1.0);
+    float sides = 3.0 + floor(warp * 5.0);
     float sector = 6.2831853 / max(sides, 3.0);
-    float ang = atan2(rd.x, rd.z);
+    float3 fwd = safeNormalize(float3(0.0, 0.1, 0.0) - ro, float3(0.0, 0.0, 1.0));
+    float3 up = float3(0.0, 1.0, 0.0);
+    float3 right = safeNormalize(cross(fwd, up), float3(1.0, 0.0, 0.0));
+    float3 camUp = cross(right, fwd);
+    float3 local = float3(dot(rd, right), dot(rd, camUp), dot(rd, fwd));
+    float ang = atan2(local.x, local.z);
     float folded = abs(fmod(ang + 3.14159265, sector) - sector * 0.5);
-    float radial = length(rd.xz);
-    rd = safeNormalize(float3(sin(folded) * radial, rd.y, cos(folded) * radial), rd);
-    rd.xz = rot(rd.xz, uTwist(u) * 0.35 + uCameraPhase(u) * 0.04);
+    float radial = length(local.xz);
+    local = float3(sin(folded) * radial, local.y, cos(folded) * radial);
+    float spin = 0.25 * sin(lsystemWrap(uTwist(u))) + 0.12 * sin(uCameraPhase(u) * 0.35);
+    local.xz = rot(local.xz, spin);
+    rd = safeNormalize(local.x * right + local.y * camUp + local.z * fwd, fwd);
     float t = 0.04;
     float trap = 0.0;
     float3 p = ro;
@@ -1168,7 +1185,10 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
         ro = float3(sin(ang) * 3.9, 1.15, -cos(ang) * 3.9);
         ta = float3(0.0);
     } else if (scene == 1) {
-        ro = float3(0.0, 0.25, -3.2);
+        float ang = fly * 0.22;
+        float radius = 3.2 + 0.25 * sin(fly * 0.31);
+        radius = clamp(radius, 2.8, 3.6);
+        ro = float3(sin(ang) * radius, 0.28 + 0.08 * sin(fly * 0.27), -cos(ang) * radius);
         ta = float3(0.0, 0.1, 0.0);
     } else if (scene == 2) {
         float drift = 0.15 * uAudioMid(u);

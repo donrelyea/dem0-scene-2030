@@ -133,6 +133,51 @@ final class MetalRenderTests: XCTestCase {
         XCTAssertLessThan(fromDelta, Float(0.08), "First crossfade frame drifted away from the outgoing scene")
     }
 
+    func testLSystemStaysVisibleAcrossLongPlayback() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else {
+            throw XCTSkip("Metal device unavailable")
+        }
+        guard let renderer = MetalRenderer() else {
+            throw XCTSkip("Metal renderer unavailable")
+        }
+
+        var preset = VisualizerPreset.default
+        preset.scene.scene = .lSystem
+        preset.glitch.feedback = 0.12
+        preset.audioRoutes = VisualizerPreset.recommendedGroove(for: .lSystem)
+        let audio = BandLevels(sub: 0.55, bass: 0.72, mid: 0.48, highMid: 0.36, air: 0.22, onset: 0.4, rms: 0.6)
+        let width = 96
+        let height = 54
+        let stamps: [Float] = [0, 15, 60, 300]
+        var frames: [Float: [UInt8]] = [:]
+        for stamp in stamps {
+            let pixels = renderer.renderBGRAFrame(
+                width: width,
+                height: height,
+                time: stamp,
+                preset: preset,
+                audio: audio
+            )
+            XCTAssertEqual(pixels.count, width * height * 4, "L-System frame at \(stamp)s was empty")
+            let means = means(from: pixels)
+            let luma = 0.2126 * means.r + 0.7152 * means.g + 0.0722 * means.b
+            var lit = 0
+            for i in stride(from: 0, to: pixels.count, by: 4) {
+                let sum = Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])
+                if sum > 40 { lit += 1 }
+            }
+            let litFraction = Float(lit) / Float(max(width * height, 1))
+            XCTAssertGreaterThan(luma, 0.04, "L-System at \(stamp)s went dark")
+            XCTAssertGreaterThan(means.r + means.g + means.b, 0.10, "L-System at \(stamp)s was too dim")
+            XCTAssertGreaterThan(litFraction, 0.04, "L-System at \(stamp)s lost its visible branches")
+            frames[stamp] = pixels
+        }
+
+        let early = frames[0] ?? []
+        let later = frames[15] ?? []
+        XCTAssertGreaterThan(meanAbsDelta(early, later), Float(0.004), "L-System did not animate between 0s and 15s")
+    }
+
     func testCaptureAllSceneSnapshots() throws {
         guard let directory = ProcessInfo.processInfo.environment["DEM0_SNAPSHOT_DIR"], !directory.isEmpty else {
             return

@@ -349,6 +349,76 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         renderBGRAFrames(width: width, height: height, frames: frames, preset: preset, presetForFrame: { _ in preset }, audioForFrame: audioForFrame)
     }
 
+    /// Advance the motion clock to `time` without shading every intermediate frame, then render one frame.
+    func renderBGRAFrame(
+        width: Int,
+        height: Int,
+        time: Float,
+        preset: VisualizerPreset,
+        audio: BandLevels
+    ) -> [UInt8] {
+        self.preset = preset
+        self.audio = audio
+        rebuildTextures(size: CGSize(width: width, height: height))
+        motion.reset(preset: preset)
+        lastMotionTime = 0
+        motionPrimed = false
+        lastScene = preset.scene.scene
+        let dt: Float = 1.0 / 60.0
+        let steps = max(Int((max(time, 0) / dt).rounded()), 1)
+        for step in 0..<steps {
+            self.time = Float(step) * dt
+            stepMotion(dt: dt, time: self.time)
+        }
+        return renderCurrentBGRA(width: width, height: height)
+    }
+
+    private func renderCurrentBGRA(width: Int, height: Int) -> [UInt8] {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        desc.usage = [.renderTarget, .shaderRead]
+        desc.storageMode = device.hasUnifiedMemory ? .shared : .managed
+        guard
+            let dest = device.makeTexture(descriptor: desc),
+            let sceneTexture,
+            let ping,
+            let pong,
+            let cmd = queue.makeCommandBuffer()
+        else { return [] }
+
+        clearFeedbackIfNeeded(commandBuffer: cmd, ping: ping, pong: pong)
+        encodeFrame(
+            commandBuffer: cmd,
+            sceneTexture: sceneTexture,
+            ping: ping,
+            pong: pong,
+            destination: dest,
+            sceneSize: CGSize(width: width, height: height),
+            outputSize: CGSize(width: width, height: height),
+            time: time
+        )
+        if dest.storageMode == .managed, let blit = cmd.makeBlitCommandEncoder() {
+            blit.synchronize(resource: dest)
+            blit.endEncoding()
+        }
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        usePingAsPrev.toggle()
+
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        dest.getBytes(
+            &pixels,
+            bytesPerRow: width * 4,
+            from: MTLRegionMake2D(0, 0, width, height),
+            mipmapLevel: 0
+        )
+        return pixels
+    }
+
     func renderBGRAFrames(
         width: Int,
         height: Int,
