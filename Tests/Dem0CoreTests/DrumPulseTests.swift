@@ -41,10 +41,23 @@ final class DrumPulseTests: XCTestCase {
             XCTAssertEqual(a.waveAge0, b.waveAge0, accuracy: 0.00001)
             XCTAssertEqual(a.waveAge1, b.waveAge1, accuracy: 0.00001)
             XCTAssertEqual(a.waveAge2, b.waveAge2, accuracy: 0.00001)
-            if frame > 0 {
+            let hitFrame = frame == 0 || frame == 8 || frame == 16
+            if hitFrame {
+                let launchedAge: Float
+                switch frame {
+                case 0: launchedAge = a.waveAge0
+                case 8: launchedAge = a.waveAge1
+                default: launchedAge = a.waveAge2
+                }
+                XCTAssertEqual(launchedAge, dt, accuracy: 0.0001, "Hit frame \(frame) should relaunch its ring at dt")
+            }
+            if frame > 0 && !hitFrame {
                 XCTAssertGreaterThanOrEqual(a.waveAge0, ages[0])
                 XCTAssertGreaterThanOrEqual(a.waveAge1, ages[1])
                 XCTAssertGreaterThanOrEqual(a.waveAge2, ages[2])
+                XCTAssertEqual(a.waveAge0 - ages[0], dt, accuracy: 0.0001)
+                XCTAssertEqual(a.waveAge1 - ages[1], dt, accuracy: 0.0001)
+                XCTAssertEqual(a.waveAge2 - ages[2], dt, accuracy: 0.0001)
             }
             ages = [a.waveAge0, a.waveAge1, a.waveAge2]
         }
