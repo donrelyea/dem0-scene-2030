@@ -8,6 +8,7 @@ public enum ModulationSource: String, CaseIterable, Codable, Sendable, Identifia
     case highMid
     case air
     case onset
+    case drumPulse
 
     public var id: String { rawValue }
 
@@ -20,6 +21,7 @@ public enum ModulationSource: String, CaseIterable, Codable, Sendable, Identifia
         case .highMid: return "High-Mid (2–6 kHz)"
         case .air: return "Air / Treble (6–16 kHz)"
         case .onset: return "Beat / Onset"
+        case .drumPulse: return "Drum Pulse"
         }
     }
 
@@ -32,6 +34,7 @@ public enum ModulationSource: String, CaseIterable, Codable, Sendable, Identifia
         case .highMid: return clamp01(levels.highMid)
         case .air: return clamp01(levels.air)
         case .onset: return clamp01(levels.onset)
+        case .drumPulse: return clamp01(levels.drumPulse)
         }
     }
 }

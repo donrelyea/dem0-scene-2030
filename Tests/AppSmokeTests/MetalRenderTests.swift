@@ -28,7 +28,7 @@ final class MetalRenderTests: XCTestCase {
         XCTAssertGreaterThan(cyber.b, 0.08, "Cyber Cyan/Magenta lost the blue channel")
         XCTAssertFalse(cyber.r < 0.02 && cyber.b < 0.02 && cyber.g > 0.2, "Cyber Cyan/Magenta collapsed to monochrome green")
 
-        for scene in [SceneKind.liquidChrome, .fractalTunnel, .mengerCathedral, .truchetRotozoom] {
+        for scene in [SceneKind.liquidChrome, .fractalTunnel, .mengerCathedral, .truchetRotozoom, .ferrofluidOrb, .shockwaveTerrain, .laserRibbon, .cymaticMandala, .spectrumArena] {
             let means = render(renderer, palette: .amigaNeon, frames: 3, scene: scene)
             XCTAssertGreaterThan(means.r + means.g + means.b, 0.04, "\(scene.title) rendered a blank frame")
             XCTAssertGreaterThan(max(means.r, means.g, means.b), 0.03, "\(scene.title) lost visible color")

@@ -11,6 +11,11 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
     case fractalTunnel
     case mengerCathedral
     case truchetRotozoom
+    case ferrofluidOrb
+    case shockwaveTerrain
+    case laserRibbon
+    case cymaticMandala
+    case spectrumArena
 
     public var id: Int { rawValue }
 
@@ -26,6 +31,11 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
         case .fractalTunnel: return "Infinite 90s Fractal Tunnel"
         case .mengerCathedral: return "Menger Sponge Cathedral"
         case .truchetRotozoom: return "Truchet Rotozoom Lattice"
+        case .ferrofluidOrb: return "Spiked Ferrofluid Orb"
+        case .shockwaveTerrain: return "Shockwave Cyber Terrain"
+        case .laserRibbon: return "3D Laser Ribbon"
+        case .cymaticMandala: return "Cymatic Ripple Mandala"
+        case .spectrumArena: return "Circular 3D Spectrum Arena"
         }
     }
 
@@ -41,6 +51,11 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
         case .fractalTunnel: return "TUNNEL"
         case .mengerCathedral: return "MENGER"
         case .truchetRotozoom: return "TRUCHET"
+        case .ferrofluidOrb: return "FERRO"
+        case .shockwaveTerrain: return "TERRAIN"
+        case .laserRibbon: return "LASER"
+        case .cymaticMandala: return "CYMATIC"
+        case .spectrumArena: return "ARENA"
         }
     }
 }

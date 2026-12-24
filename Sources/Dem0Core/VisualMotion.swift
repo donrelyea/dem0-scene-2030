@@ -152,6 +152,7 @@ public struct RouteSmoother: Sendable {
         case .highMid: next.highMid = value
         case .air: next.air = value
         case .onset: next.onset = value
+        case .drumPulse: next.drumPulse = value
         }
         return next
     }
@@ -182,12 +183,76 @@ public struct RouteSmoother: Sendable {
     }
 }
 
+public struct DrumPulseState: Equatable, Sendable {
+    public var pulse: Float
+    public var waveAge0: Float
+    public var waveAge1: Float
+    public var waveAge2: Float
+
+    public init(pulse: Float = 0, waveAge0: Float = 8, waveAge1: Float = 8, waveAge2: Float = 8) {
+        self.pulse = pulse
+        self.waveAge0 = waveAge0
+        self.waveAge1 = waveAge1
+        self.waveAge2 = waveAge2
+    }
+}
+
+public struct DrumPulseEngine: Sendable {
+    public private(set) var state = DrumPulseState()
+    private var previousTrigger: Float = 0
+    private var nextSlot = 0
+    private var cooldown: Float = 0
+
+    public init() {}
+
+    public mutating func reset() {
+        state = DrumPulseState()
+        previousTrigger = 0
+        nextSlot = 0
+        cooldown = 0
+    }
+
+    @discardableResult
+    public mutating func step(dt: Float, levels: BandLevels) -> DrumPulseState {
+        let dt = dt.isFinite ? min(max(dt, 0), 0.1) : Float(1.0 / 60.0)
+        let trigger = max(levels.onset, max(levels.bass * 0.9, levels.highMid * 0.55))
+        let rising = trigger > previousTrigger + 0.10 && trigger > 0.32 && cooldown <= 0
+        previousTrigger = trigger
+        cooldown = max(0, cooldown - dt)
+
+        if rising {
+            state.pulse = max(state.pulse, min(1, 0.55 + trigger * 0.45))
+            switch nextSlot {
+            case 0: state.waveAge0 = 0
+            case 1: state.waveAge1 = 0
+            default: state.waveAge2 = 0
+            }
+            nextSlot = (nextSlot + 1) % 3
+            cooldown = 0.08
+        } else if trigger > state.pulse {
+            let attack: Float = 1 - exp(-dt / 0.018)
+            state.pulse += (trigger - state.pulse) * attack
+        }
+
+        let decay: Float = exp(-dt / 0.35)
+        state.pulse *= decay
+        if state.pulse < 0.0005 { state.pulse = 0 }
+
+        state.waveAge0 += dt
+        state.waveAge1 += dt
+        state.waveAge2 += dt
+        return state
+    }
+}
+
 public final class VisualMotionEngine: @unchecked Sendable {
     public private(set) var phases = MotionPhases()
     public private(set) var blend: SceneBlendState
     public private(set) var appliedPreset: VisualizerPreset
+    public private(set) var drums = DrumPulseState()
 
     private var smoother = RouteSmoother()
+    private var drumEngine = DrumPulseEngine()
     private var holdTime: Float = 0
     private var transitionTime: Float = 0
     private var lastRequestedScene: SceneKind
@@ -201,6 +266,8 @@ public final class VisualMotionEngine: @unchecked Sendable {
     public func reset(preset: VisualizerPreset) {
         phases = MotionPhases()
         smoother.reset()
+        drumEngine.reset()
+        drums = drumEngine.state
         appliedPreset = preset
         blend = SceneBlendState(current: preset.scene.scene)
         lastRequestedScene = preset.scene.scene
@@ -210,8 +277,11 @@ public final class VisualMotionEngine: @unchecked Sendable {
 
     @discardableResult
     public func step(dt: Float, preset: VisualizerPreset, audio: BandLevels) -> VisualizerPreset {
-        let dt = dt.isFinite ? min(max(dt, 0), 0.1) : 1.0 / 60.0
-        appliedPreset = smoother.apply(preset: preset, levels: audio, dt: dt)
+        let dt = dt.isFinite ? min(max(dt, 0), 0.1) : Float(1.0 / 60.0)
+        drums = drumEngine.step(dt: dt, levels: audio)
+        var routedAudio = audio
+        routedAudio.drumPulse = drums.pulse
+        appliedPreset = smoother.apply(preset: preset, levels: routedAudio, dt: dt)
 
         if preset.scene.scene != lastRequestedScene {
             beginTransition(to: preset.scene.scene, duration: preset.sequencer.crossfadeSeconds)

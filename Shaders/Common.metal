@@ -22,6 +22,7 @@ struct SceneUniforms {
     float4 row6; // gamma, audioColorShift, modWarp, modCamera
     float4 row7; // modPulse, modPalette, modGlow, cameraPhase
     float4 row8; // palettePhase, crossfade, outgoingScene, pad
+    float4 row9; // drumPulse, waveAge0, waveAge1, waveAge2
 };
 
 struct PostUniforms {
@@ -40,6 +41,10 @@ static inline float uCameraPhase(constant SceneUniforms &u) { return u.row7.w; }
 static inline float uPalettePhase(constant SceneUniforms &u) { return u.row8.x; }
 static inline float uCrossfade(constant SceneUniforms &u) { return u.row8.y; }
 static inline float uOutgoingScene(constant SceneUniforms &u) { return u.row8.z; }
+static inline float uDrumPulse(constant SceneUniforms &u) { return u.row9.x; }
+static inline float uWaveAge0(constant SceneUniforms &u) { return u.row9.y; }
+static inline float uWaveAge1(constant SceneUniforms &u) { return u.row9.z; }
+static inline float uWaveAge2(constant SceneUniforms &u) { return u.row9.w; }
 static inline float uCameraSpeed(constant SceneUniforms &u) { return u.row1.x; }
 static inline float uWarp(constant SceneUniforms &u) { return u.row1.y; }
 static inline float uPulsate(constant SceneUniforms &u) { return u.row1.z; }

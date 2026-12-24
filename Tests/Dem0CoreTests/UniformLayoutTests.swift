@@ -20,6 +20,7 @@ final class UniformLayoutTests: XCTestCase {
         XCTAssertEqual(MemoryLayout<SceneUniforms>.offset(of: \.row6), 160)
         XCTAssertEqual(MemoryLayout<SceneUniforms>.offset(of: \.row7), 176)
         XCTAssertEqual(MemoryLayout<SceneUniforms>.offset(of: \.row8), 192)
+        XCTAssertEqual(MemoryLayout<SceneUniforms>.offset(of: \.row9), 208)
     }
 
     func testPostUniformLayoutMatchesMetalFloat4Packing() {

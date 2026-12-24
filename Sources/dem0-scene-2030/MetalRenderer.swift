@@ -232,6 +232,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             audio: audio,
             phases: motion.phases,
             blend: motion.blend,
+            drums: motion.drums,
             applyRoutes: false
         )
         var postU = PostUniforms.make(

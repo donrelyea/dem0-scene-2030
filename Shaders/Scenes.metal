@@ -608,11 +608,229 @@ float3 renderTruchet(float2 uv, constant SceneUniforms &u) {
     return col;
 }
 
+float shockwaveRing(float radius, float age, float width) {
+    if (age > 4.0) return 0.0;
+    float front = age * 1.35;
+    return exp(-width * abs(radius - front)) * exp(-age * 0.85);
+}
+
+float allShockwaves(float radius, constant SceneUniforms &u) {
+    return shockwaveRing(radius, uWaveAge0(u), 14.0)
+        + shockwaveRing(radius, uWaveAge1(u), 14.0)
+        + shockwaveRing(radius, uWaveAge2(u), 14.0);
+}
+
+// MARK: - Ferrofluid Orb
+
+float ferrofluidDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float pulse = uDrumPulse(u);
+    float3 q = p;
+    q.xy = rot(q.xy, uCameraPhase(u) * 0.15);
+    float spikes = 0.0;
+    float3 nrm = safeNormalize(q, float3(0.0, 1.0, 0.0));
+    spikes += pow(max(abs(nrm.x), 1e-4), 8.0);
+    spikes += pow(max(abs(nrm.y), 1e-4), 8.0);
+    spikes += pow(max(abs(nrm.z), 1e-4), 8.0);
+    spikes += 0.5 * pow(max(abs(nrm.x + nrm.y), 1e-4), 10.0);
+    float radius = 0.72 + 0.04 * uAudioBass(u) + pulse * (0.10 + 0.28 * spikes) + 0.06 * uAudioHigh(u) * spikes;
+    trap = length(q);
+    return length(q) - radius;
+}
+
+float3 tetraNormalFerro(float3 p, constant SceneUniforms &u) {
+    float e = 0.002;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * ferrofluidDE(p + k.xyy * e, u, dummy) +
+        k.yyx * ferrofluidDE(p + k.yyx * e, u, dummy) +
+        k.yxy * ferrofluidDE(p + k.yxy * e, u, dummy) +
+        k.xxx * ferrofluidDE(p + k.xxx * e, u, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
+}
+
+float3 renderFerrofluid(float3 ro, float3 rd, constant SceneUniforms &u) {
+    float t = 0.0;
+    float trap = 0.0;
+    float3 p = ro;
+    bool hit = false;
+    for (int i = 0; i < 52; i++) {
+        p = ro + rd * t;
+        float d = ferrofluidDE(p, u, trap);
+        if (d < 0.0015 * (1.0 + t * 0.4)) {
+            hit = true;
+            break;
+        }
+        t += clamp(d * 0.85, 0.004, 0.28);
+        if (t > 8.0) break;
+    }
+    float3 col = pal(0.04, u) * 0.04;
+    float corona = allShockwaves(length(ro + rd * min(t, 4.0)), u) * (0.25 + uDrumPulse(u));
+    col += pal(0.8, u) * corona;
+    if (hit) {
+        float3 n = tetraNormalFerro(p, u);
+        float fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 2.4);
+        float ndl = clamp(dot(n, safeNormalize(float3(0.35, 0.75, -0.25), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        float tip = clamp((length(p) - 0.72) * 3.0, 0.0, 1.0);
+        col = pal(tip * 0.6 + fres, u) * (0.15 + 0.7 * ndl);
+        col += pal(0.65, u) * fres * (0.45 + 0.55 * uDrumPulse(u));
+        col += pal(0.9, u) * tip * uDrumPulse(u) * (0.4 + uGlow(u));
+    }
+    return col;
+}
+
+// MARK: - Shockwave Cyber Terrain
+
+float terrainHeight(float2 xz, constant SceneUniforms &u) {
+    float h = 0.18 * sin(xz.x * 1.7 + uCameraPhase(u) * 0.2) * cos(xz.y * 1.3);
+    h += 0.08 * sin(xz.x * 4.2) * sin(xz.y * 3.6);
+    float r = length(xz);
+    h += 0.22 * allShockwaves(r, u);
+    float ridge = abs(sin(xz.x * 3.0) * sin(xz.y * 3.0));
+    h += ridge * uAudioHigh(u) * 0.16;
+    return h;
+}
+
+float terrainDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float h = terrainHeight(p.xz, u);
+    trap = h;
+    return (p.y - h) * 0.65;
+}
+
+float3 renderTerrain(float3 ro, float3 rd, constant SceneUniforms &u) {
+    float t = 0.05;
+    float trap = 0.0;
+    float3 p = ro;
+    bool hit = false;
+    for (int i = 0; i < 56; i++) {
+        p = ro + rd * t;
+        float d = terrainDE(p, u, trap);
+        if (d < 0.002 * (1.0 + t * 0.35)) {
+            hit = true;
+            break;
+        }
+        t += clamp(d * 0.7, 0.01, 0.35);
+        if (t > 18.0) break;
+    }
+    float fog = 1.0 - exp(-0.06 * t);
+    float3 col = pal(0.55, u) * 0.08;
+    if (hit) {
+        float2 g = p.xz;
+        float grid = smoothstep(0.04, 0.0, abs(fract(g.x * 1.5) - 0.5) - 0.46)
+            + smoothstep(0.04, 0.0, abs(fract(g.y * 1.5) - 0.5) - 0.46);
+        float contour = smoothstep(0.03, 0.0, abs(fract(trap * 6.0) - 0.5) - 0.46);
+        col = pal(trap * 0.8 + length(g) * 0.05, u) * (0.2 + 0.5 * grid);
+        col += pal(0.15, u) * (grid + contour) * (0.55 + uGlow(u));
+        col += pal(0.85, u) * allShockwaves(length(g), u) * 0.8;
+    }
+    col = mix(col, pal(0.6, u) * 0.12, fog);
+    return col;
+}
+
+// MARK: - Laser Ribbon
+
+float3 renderLaserRibbon(float2 uv, constant SceneUniforms &u) {
+    float fly = uCameraPhase(u);
+    float pulse = uDrumPulse(u);
+    float3 col = pal(0.02, u) * 0.03;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float2 p = rot(uv, fly * (0.12 + fi * 0.05) + uTwist(u));
+        float bend = 0.18 * uAudioBass(u) * sin(p.x * 3.0 + fly);
+        float jag = pulse * 0.12 * sin(p.x * 28.0 + fly * 4.0 + fi);
+        float y = 0.22 * sin(p.x * (2.0 + fi) + fly * 0.7 + fi) + bend + jag;
+        float d = abs(p.y - y);
+        float ribbon = exp(-42.0 * d);
+        col += pal(0.2 + fi * 0.25 + pulse * 0.2, u) * ribbon * (0.7 + uGlow(u));
+    }
+    float r = length(uv);
+    col += pal(0.75, u) * allShockwaves(r * 1.6, u) * (0.4 + pulse);
+    return col;
+}
+
+// MARK: - Cymatic Mandala
+
+float3 renderCymatic(float2 uv, constant SceneUniforms &u) {
+    float fly = uCameraPhase(u);
+    float2 p = rot(uv, fly * 0.08);
+    float r = length(p);
+    float a = atan2(p.y, p.x);
+    float m = 4.0 + floor(uFold(u) * 4.0);
+    float n = 3.0 + floor(uWarp(u) * 3.0);
+    float plate = sin(m * a) * cos(n * r * 6.0 - fly * 0.4);
+    float waves = allShockwaves(r * 2.2, u);
+    float field = abs(plate) + waves;
+    float ridge = smoothstep(0.15, 0.85, field);
+    float3 col = pal(field * 0.5 + a * 0.05, u) * (0.12 + 0.88 * ridge);
+    col += pal(0.8, u) * waves * (0.5 + uDrumPulse(u));
+    col *= smoothstep(1.25, 0.15, r);
+    return col;
+}
+
+// MARK: - Spectrum Arena
+
+float arenaDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float fly = uCameraPhase(u);
+    float ang = atan2(p.z, p.x);
+    float sector = 6.2831853 / 16.0;
+    float id = floor((ang + 3.14159265) / sector);
+    float band = fract(id / 16.0);
+    float level = mix(uAudioSub(u), uAudioAir(u), band);
+    level = mix(level, uAudioBass(u), step(band, 0.25));
+    float h = 0.25 + level * 1.1 + uDrumPulse(u) * 0.15;
+    float radial = abs(length(p.xz) - 1.55) - 0.10;
+    float height = abs(p.y - h * 0.5) - h * 0.5;
+    float d = max(radial, height);
+    trap = level;
+    return d;
+}
+
+float3 tetraNormalArena(float3 p, constant SceneUniforms &u) {
+    float e = 0.003;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * arenaDE(p + k.xyy * e, u, dummy) +
+        k.yyx * arenaDE(p + k.yyx * e, u, dummy) +
+        k.yxy * arenaDE(p + k.yxy * e, u, dummy) +
+        k.xxx * arenaDE(p + k.xxx * e, u, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
+}
+
+float3 renderArena(float3 ro, float3 rd, constant SceneUniforms &u) {
+    float t = 0.05;
+    float trap = 0.0;
+    float3 p = ro;
+    bool hit = false;
+    for (int i = 0; i < 52; i++) {
+        p = ro + rd * t;
+        float d = arenaDE(p, u, trap);
+        if (d < 0.002 * (1.0 + t * 0.35)) {
+            hit = true;
+            break;
+        }
+        t += clamp(max(d, 0.0) * 0.75, 0.008, 0.3);
+        if (t > 14.0) break;
+    }
+    float3 col = pal(0.02, u) * 0.03;
+    float sweep = allShockwaves(length((ro + rd * min(t, 6.0)).xz), u);
+    col += pal(0.7, u) * sweep * (0.35 + uDrumPulse(u));
+    if (hit) {
+        float3 n = tetraNormalArena(p, u);
+        float ndl = clamp(dot(n, safeNormalize(float3(0.2, 0.9, 0.2), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        col = pal(trap, u) * (0.2 + 0.8 * ndl);
+        col += pal(0.9, u) * sweep * 0.7;
+    }
+    return col;
+}
+
 float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     float fly = uCameraPhase(u);
     if (scene == 5) return renderPlasma(uv, u);
     if (scene == 7) return renderFractalTunnel(uv, u);
     if (scene == 9) return renderTruchet(uv, u);
+    if (scene == 12) return renderLaserRibbon(uv, u);
+    if (scene == 13) return renderCymatic(uv, u);
 
     float3 ro;
     float3 ta;
@@ -639,6 +857,16 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     } else if (scene == 8) {
         ro = float3(0.15 * sin(fly * 0.12), 0.2, -2.4 + 0.15 * sin(fly * 0.08));
         ta = float3(0.0, 0.1, 0.6);
+    } else if (scene == 10) {
+        ro = float3(0.0, 0.15, -2.6);
+        ta = float3(0.0);
+    } else if (scene == 11) {
+        ro = float3(0.0, 1.15, -2.2 + 0.15 * sin(fly * 0.1));
+        ta = float3(0.0, 0.2, 2.4);
+    } else if (scene == 14) {
+        float ang = fly * 0.18;
+        ro = float3(sin(ang) * 3.4, 1.1, cos(ang) * 3.4);
+        ta = float3(0.0, 0.4, 0.0);
     } else {
         ro = float3(sin(fly * 0.12) * 0.5, cos(fly * 0.1) * 0.4, -2.8 + 0.2 * sin(fly * 0.07));
         ta = float3(0.0, 0.0, 0.4);
@@ -651,6 +879,9 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     if (scene == 3) return renderIFS(ro, rd, u);
     if (scene == 6) return renderLiquidChrome(ro, rd, u);
     if (scene == 8) return renderMenger(ro, rd, u);
+    if (scene == 10) return renderFerrofluid(ro, rd, u);
+    if (scene == 11) return renderTerrain(ro, rd, u);
+    if (scene == 14) return renderArena(ro, rd, u);
     return renderApollonian(ro, rd, u);
 }
 
