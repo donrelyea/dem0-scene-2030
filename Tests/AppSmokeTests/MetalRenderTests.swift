@@ -1,5 +1,8 @@
 import XCTest
 import Metal
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 import Dem0Core
 @testable import dem0_scene_2030
 
@@ -86,6 +89,123 @@ final class MetalRenderTests: XCTestCase {
         delta /= count
         XCTAssertGreaterThan(delta, Float(0.012), "A drum hit did not change the ferrofluid orb")
         XCTAssertLessThan(delta, Float(0.55), "A drum hit flooded or collapsed the ferrofluid frame")
+    }
+
+    func testCaptureAllSceneSnapshots() throws {
+        guard let directory = ProcessInfo.processInfo.environment["DEM0_SNAPSHOT_DIR"], !directory.isEmpty else {
+            return
+        }
+        guard MTLCreateSystemDefaultDevice() != nil else {
+            throw XCTSkip("Metal device unavailable")
+        }
+        guard let renderer = MetalRenderer() else {
+            throw XCTSkip("Metal renderer unavailable")
+        }
+
+        let output = URL(fileURLWithPath: directory, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+
+        let width = 640
+        let height = 360
+        let warmupFrames = 12
+        let hitLeadFrames = 3
+        let rms = pow(Float(10), Float(-12) / Float(20))
+        let midSong = BandLevels(
+            sub: 0.45,
+            bass: 0.55,
+            mid: 0.45,
+            highMid: 0.40,
+            air: 0.35,
+            onset: 0.12,
+            rms: rms
+        )
+        let drumHit = BandLevels(
+            sub: 0.80,
+            bass: 0.92,
+            mid: 0.50,
+            highMid: 0.74,
+            air: 0.40,
+            onset: 0.96,
+            rms: max(rms, Float(0.72))
+        )
+        let calm = BandLevels(
+            sub: 0.18,
+            bass: 0.16,
+            mid: 0.14,
+            highMid: 0.10,
+            air: 0.08,
+            onset: 0.0,
+            rms: pow(Float(10), Float(-28) / Float(20))
+        )
+
+        for scene in SceneKind.allCases {
+            var preset = VisualizerPreset.default
+            preset.scene.scene = scene
+            let pixels = renderer.renderBGRAFrames(
+                width: width,
+                height: height,
+                frames: warmupFrames + hitLeadFrames,
+                preset: preset
+            ) { frame in
+                frame >= warmupFrames ? drumHit : midSong
+            }
+            XCTAssertEqual(pixels.count, width * height * 4, "\(scene.title) snapshot was empty")
+            let name = String(format: "%02d-%@.png", scene.rawValue, String(describing: scene))
+            try writeSRGBPNG(pixels, width: width, height: height, to: output.appendingPathComponent(name))
+        }
+
+        var ferro = VisualizerPreset.default
+        ferro.scene.scene = .ferrofluidOrb
+        let calmPixels = renderer.renderBGRAFrames(
+            width: width,
+            height: height,
+            frames: warmupFrames,
+            preset: ferro
+        ) { _ in calm }
+        let hitPixels = renderer.renderBGRAFrames(
+            width: width,
+            height: height,
+            frames: warmupFrames + hitLeadFrames,
+            preset: ferro
+        ) { frame in
+            frame >= warmupFrames ? drumHit : midSong
+        }
+        try writeSRGBPNG(calmPixels, width: width, height: height, to: output.appendingPathComponent("10-ferrofluidOrb-calm.png"))
+        try writeSRGBPNG(hitPixels, width: width, height: height, to: output.appendingPathComponent("10-ferrofluidOrb-drumHit.png"))
+    }
+
+    /// Writes the post-processed BGRA8 buffer as an sRGB PNG without swapping channels.
+    private func writeSRGBPNG(_ pixels: [UInt8], width: Int, height: Int, to url: URL) throws {
+        XCTAssertEqual(pixels.count, width * height * 4)
+        let data = Data(pixels)
+        guard let provider = CGDataProvider(data: data as CFData) else {
+            XCTFail("Could not wrap snapshot pixels for \(url.lastPathComponent)")
+            return
+        }
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.union(.init(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
+        guard
+            let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+            let image = CGImage(
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: width * 4,
+                space: colorSpace,
+                bitmapInfo: bitmapInfo,
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: false,
+                intent: .defaultIntent
+            ),
+            let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
+        else {
+            XCTFail("Could not create sRGB PNG \(url.lastPathComponent)")
+            return
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination), "Failed to write \(url.lastPathComponent)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
     private func assertVisibleFerro(_ means: Means, label: String) {

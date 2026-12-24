@@ -330,8 +330,20 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         preset: VisualizerPreset,
         audio: BandLevels
     ) -> [UInt8] {
+        renderBGRAFrames(width: width, height: height, frames: frames, preset: preset) { _ in audio }
+    }
+
+    /// Render `frames` through the live scene, feedback, and post-process passes.
+    /// `audioForFrame` is sampled once per frame so a drum hit can land just before capture.
+    func renderBGRAFrames(
+        width: Int,
+        height: Int,
+        frames: Int,
+        preset: VisualizerPreset,
+        audioForFrame: (Int) -> BandLevels
+    ) -> [UInt8] {
         self.preset = preset
-        self.audio = audio
+        self.audio = audioForFrame(0)
         rebuildTextures(size: CGSize(width: width, height: height))
         motion.reset(preset: preset)
         lastMotionTime = 0
@@ -354,6 +366,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
 
         for frame in 0..<max(frames, 1) {
             guard let cmd = queue.makeCommandBuffer() else { return [] }
+            self.audio = audioForFrame(frame)
             time = Float(frame) / 60
             stepMotion(dt: 1.0 / 60.0, time: time)
             clearFeedbackIfNeeded(commandBuffer: cmd, ping: ping, pong: pong)
