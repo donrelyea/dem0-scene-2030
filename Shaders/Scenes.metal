@@ -101,9 +101,9 @@ float lsystemGrowth(constant SceneUniforms &u) {
     float phase = uCameraPhase(u);
     // cos starts at full bloom so the default snapshot lands in a lush tree.
     float bloom = 0.5 + 0.5 * cos(phase * 1.35);
-    float level = mix(2.2, 6.0, bloom);
+    float level = mix(3.6, 6.0, bloom);
     level += 0.35 * clamp(uAudioBass(u), 0.0, 1.0) + 0.45 * clamp(uDrumPulse(u), 0.0, 1.0);
-    return clamp(level, 2.2, 6.0);
+    return clamp(level, 3.6, 6.0);
 }
 
 float lsystemDE(float3 p, constant SceneUniforms &u, thread float &trap) {
@@ -179,7 +179,7 @@ float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
         t += clamp(d * 0.65, 0.003, 0.16);
         if (t > 12.0) break;
     }
-    float3 col = mix(float3(0.015, 0.012, 0.03), pal(0.08, u) * 0.16, clamp(rd.y * 0.45 + 0.35, 0.0, 1.0));
+    float3 col = mix(pal(0.05, u) * 0.10, pal(0.42, u) * 0.22, clamp(rd.y * 0.45 + 0.35, 0.0, 1.0));
     if (hit) {
         float3 n = tetraNormalLSystem(p, u);
         float3 light = safeNormalize(float3(0.35, 0.82, -0.28), float3(0.0, 1.0, 0.0));
