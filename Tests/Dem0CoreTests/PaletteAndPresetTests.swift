@@ -55,7 +55,7 @@ final class PaletteAndPresetTests: XCTestCase {
 
     func testEightCuratedPalettePresets() {
         XCTAssertEqual(PalettePreset.allCases.count, 8)
-        XCTAssertEqual(SceneKind.allCases.count, 15)
+        XCTAssertEqual(SceneKind.allCases.count, 19)
     }
 
     func testPalettePresetsProduceDistinctFullColorGradients() {

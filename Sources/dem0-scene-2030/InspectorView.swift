@@ -219,11 +219,20 @@ struct InspectorView: View {
                 next.maxValue = newTarget.defaultRange.upperBound
                 route.wrappedValue = next
             }
+            Picker("Mode", selection: route.mode) {
+                ForEach(ModulationMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
             Toggle("Invert (Loud ↓ / Quiet ↑)", isOn: route.invert)
                 .toggleStyle(.checkbox)
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(Theme.text)
             DarkSlider(title: "Amount", value: route.amount)
+            if route.wrappedValue.mode != .direct {
+                DarkSlider(title: "Drift Speed", value: route.driftRate, range: 0.05...2.0)
+            }
             DarkSlider(title: "Attack ms", value: route.attackMs, range: 10...400, digits: 0)
             DarkSlider(title: "Release ms", value: route.releaseMs, range: 50...2000, digits: 0)
             DarkSlider(

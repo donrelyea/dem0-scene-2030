@@ -16,6 +16,10 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
     case laserRibbon
     case cymaticMandala
     case spectrumArena
+    case voronoiCrystal
+    case solarCore
+    case hyperbolicEscher
+    case cyberVault
 
     public var id: Int { rawValue }
 
@@ -36,6 +40,10 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
         case .laserRibbon: return "3D Laser Ribbon"
         case .cymaticMandala: return "Cymatic Ripple Mandala"
         case .spectrumArena: return "Circular 3D Spectrum Arena"
+        case .voronoiCrystal: return "Voronoi Crystal Bio-Lattice"
+        case .solarCore: return "Solar Flare Plasma Core"
+        case .hyperbolicEscher: return "Hyperbolic Escher Kaleidoscope"
+        case .cyberVault: return "Cyber Rain Vault"
         }
     }
 
@@ -56,6 +64,10 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
         case .laserRibbon: return "LASER"
         case .cymaticMandala: return "CYMATIC"
         case .spectrumArena: return "ARENA"
+        case .voronoiCrystal: return "VORONOI"
+        case .solarCore: return "SOLAR"
+        case .hyperbolicEscher: return "ESCHER"
+        case .cyberVault: return "VAULT"
         }
     }
 }

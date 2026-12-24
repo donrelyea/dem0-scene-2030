@@ -189,8 +189,9 @@ float mandelbulbDE(float3 pos, float power, thread float &trap) {
         trap = min(trap, r);
         float theta = acos(clamp(z.z / max(r, 1e-5), -1.0, 1.0));
         float phi = atan2(z.y, z.x);
-        dr = pow(r, power - 1.0) * power * dr + 1.0;
-        float zr = pow(r, power);
+        float rr = max(r, 1e-5);
+        dr = pow(rr, power - 1.0) * power * dr + 1.0;
+        float zr = pow(rr, power);
         theta *= power;
         phi *= power;
         z = zr * float3(sin(theta) * cos(phi), sin(phi) * sin(theta), cos(theta));
@@ -213,6 +214,7 @@ float3 tetraNormalMandelbulb(float3 p, float power) {
 
 float3 renderMandelbulb(float3 ro, float3 rd, constant SceneUniforms &u) {
     float power = clamp(uPower(u) + (uAudioBass(u) - 0.4) * 1.5 * uModWarp(u), 4.0, 12.0);
+    if (!isfinite(power)) power = 8.0;
     float t = 0.0;
     float trap = 0.0;
     float glowAcc = 0.0;
@@ -769,19 +771,30 @@ float3 renderCymatic(float2 uv, constant SceneUniforms &u) {
 
 // MARK: - Spectrum Arena
 
-float arenaDE(float3 p, constant SceneUniforms &u, thread float &trap) {
-    float fly = uCameraPhase(u);
+float arenaPillarHeight(float3 p, constant SceneUniforms &u, thread float &level) {
     float ang = atan2(p.z, p.x);
-    float sector = 6.2831853 / 16.0;
+    float sector = 6.2831853 / 20.0;
     float id = floor((ang + 3.14159265) / sector);
-    float band = fract(id / 16.0);
-    float level = mix(uAudioSub(u), uAudioAir(u), band);
-    level = mix(level, uAudioBass(u), step(band, 0.25));
-    float h = 0.25 + level * 1.1 + uDrumPulse(u) * 0.15;
-    float radial = abs(length(p.xz) - 1.55) - 0.10;
+    float band = fract(id / 20.0);
+    float low = mix(uAudioSub(u), uAudioBass(u), 0.55);
+    float high = mix(uAudioMid(u), uAudioAir(u), band);
+    level = mix(low, high, band);
+    float idle = 0.42 + 0.10 * sin(uCameraPhase(u) * 0.7 + id * 0.55);
+    return idle + level * 1.25 + uAudioBass(u) * 0.28 + uDrumPulse(u) * 0.85;
+}
+
+float arenaDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float level = 0.0;
+    float h = arenaPillarHeight(p, u, level);
+    float ringR = 1.42;
+    float radial = abs(length(p.xz) - ringR) - 0.17;
     float height = abs(p.y - h * 0.5) - h * 0.5;
-    float d = max(radial, height);
-    trap = level;
+    float pillar = max(radial, height);
+
+    float floorD = p.y + 0.04;
+    float dais = max(length(p.xz) - 0.72, abs(p.y - 0.06) - 0.06);
+    float d = min(pillar, min(floorD, dais));
+    trap = (pillar <= floorD && pillar <= dais) ? (0.15 + level) : (p.y < 0.12 ? -1.0 : -0.4);
     return d;
 }
 
@@ -798,30 +811,259 @@ float3 tetraNormalArena(float3 p, constant SceneUniforms &u) {
 }
 
 float3 renderArena(float3 ro, float3 rd, constant SceneUniforms &u) {
+    float t = 0.04;
+    float trap = 0.0;
+    float3 p = ro;
+    bool hit = false;
+    float glowAcc = 0.0;
+    for (int i = 0; i < 56; i++) {
+        p = ro + rd * t;
+        float d = arenaDE(p, u, trap);
+        glowAcc += exp(-10.0 * abs(d)) * (0.012 + 0.02 * uGlow(u));
+        if (d < 0.002 * (1.0 + t * 0.3)) {
+            hit = true;
+            break;
+        }
+        t += clamp(max(d, 0.0) * 0.72, 0.008, 0.28);
+        if (t > 12.0) break;
+    }
+    float3 sky = pal(0.08 + 0.04 * uAudioMid(u), u) * 0.22;
+    float3 col = sky;
+    float radial = length((ro + rd * min(t, 7.0)).xz);
+    float sweep = allShockwaves(radial, u);
+    col += pal(0.72, u) * sweep * (0.55 + uDrumPulse(u) * 1.1);
+    col += pal(0.35, u) * glowAcc * (0.8 + uGlow(u));
+    if (hit) {
+        float3 n = tetraNormalArena(p, u);
+        float3 light = safeNormalize(float3(0.25, 0.95, 0.15), float3(0.0, 1.0, 0.0));
+        float ndl = clamp(dot(n, light), 0.0, 1.0);
+        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.2);
+        if (trap < 0.0) {
+            float rings = 0.5 + 0.5 * sin(length(p.xz) * 9.0 - uCameraPhase(u) * 1.4);
+            float grid = smoothstep(0.045, 0.0, abs(fract(p.x * 1.8) - 0.5) - 0.46)
+                + smoothstep(0.045, 0.0, abs(fract(p.z * 1.8) - 0.5) - 0.46);
+            col = pal(0.18 + rings * 0.25, u) * (0.32 + 0.40 * ndl);
+            col += pal(0.55, u) * grid * (0.55 + uGlow(u) * 0.4);
+            col += pal(0.85, u) * sweep * (0.95 + uDrumPulse(u));
+            col += pal(0.4, u) * (0.28 + 0.35 * uAudioBass(u));
+        } else {
+            float level = max(trap - 0.15, 0.0);
+            col = pal(level * 0.85 + 0.1, u) * (0.28 + 0.72 * ndl);
+            col += pal(0.92, u) * fres * (0.45 + uGlow(u));
+            col += pal(0.65, u) * (0.22 + level * 0.55 + uDrumPulse(u) * 0.7);
+            col += pal(0.8, u) * sweep * 0.8;
+        }
+    }
+    float fog = 1.0 - exp(-0.045 * t);
+    col = mix(col, pal(0.12, u) * 0.18, fog);
+    return sanitizeRGB(col);
+}
+
+// MARK: - Voronoi Crystal Bio-Lattice
+
+float3 renderVoronoiCrystal(float2 uv, constant SceneUniforms &u) {
+    float fly = uCameraPhase(u);
+    float2 p = uv * (2.6 + 0.35 * uPulsate(u));
+    p = rot(p, fly * 0.08 + uTwist(u) * 0.15);
+    p += 0.12 * float2(sin(fly * 0.4), cos(fly * 0.33));
+    float2 n = floor(p);
+    float2 f = fract(p);
+    float md = 8.0;
+    float md2 = 8.0;
+    float2 cell = float2(0.0);
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            float2 g = float2(float(i), float(j));
+            float2 o = hash22(n + g);
+            o = 0.5 + 0.42 * sin(fly * 0.55 + 6.2831853 * o + uAudioMid(u));
+            float2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < md) {
+                md2 = md;
+                md = d;
+                cell = n + g;
+            } else if (d < md2) {
+                md2 = d;
+            }
+        }
+    }
+    float edge = sqrt(max(md2, 1e-5)) - sqrt(max(md, 1e-5));
+    float vein = smoothstep(0.10, 0.0, edge);
+    float body = 1.0 - smoothstep(0.0, 0.55, sqrt(max(md, 1e-5)));
+    float tile = hash21(cell);
+    float radius = length(uv);
+    float shock = allShockwaves(radius * 2.1, u);
+    float pulse = uDrumPulse(u);
+    float refract = 0.5 + 0.5 * sin(tile * 12.0 + fly * 0.6 + uWarp(u) * 2.0);
+    float3 glass = pal(tile * 0.7 + refract * 0.2, u);
+    float3 col = glass * (0.16 + 0.55 * body);
+    col += pal(tile + 0.35, u) * vein * (0.85 + uGlow(u) * 0.7 + pulse * 0.8);
+    col += pal(0.8, u) * shock * (0.55 + pulse) * (0.35 + vein);
+    col += pal(0.2, u) * uAudioBass(u) * 0.12;
+    col *= 0.85 + 0.15 * sin(fly + tile * 8.0);
+    return sanitizeRGB(col);
+}
+
+// MARK: - Solar Flare Plasma Core
+
+float solarDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float fly = uCameraPhase(u);
+    float3 q = p;
+    q.xz = rot(q.xz, fly * 0.18);
+    q.xy = rot(q.xy, fly * 0.07);
+    float r = length(q);
+    float turb = fbm(q * (1.6 + uWarp(u) * 0.6) + float3(0.0, fly * 0.25, 0.0));
+    float core = r - (0.62 + 0.08 * uAudioBass(u) + 0.06 * uDrumPulse(u) + 0.10 * turb);
+    float shell = abs(r - (0.92 + 0.05 * sin(fly * 0.8))) - (0.035 + 0.02 * uAudioMid(u));
+    trap = turb;
+    return min(core, shell);
+}
+
+float3 tetraNormalSolar(float3 p, constant SceneUniforms &u) {
+    float e = 0.003;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * solarDE(p + k.xyy * e, u, dummy) +
+        k.yyx * solarDE(p + k.yyx * e, u, dummy) +
+        k.yxy * solarDE(p + k.yxy * e, u, dummy) +
+        k.xxx * solarDE(p + k.xxx * e, u, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
+}
+
+float3 renderSolarCore(float3 ro, float3 rd, constant SceneUniforms &u) {
     float t = 0.05;
     float trap = 0.0;
     float3 p = ro;
     bool hit = false;
+    float glowAcc = 0.0;
+    float corona = 0.0;
     for (int i = 0; i < 52; i++) {
         p = ro + rd * t;
-        float d = arenaDE(p, u, trap);
+        float d = solarDE(p, u, trap);
+        float r = length(p);
+        glowAcc += exp(-8.0 * abs(d)) * (0.016 + 0.02 * uGlow(u));
+        corona += exp(-3.2 * max(r - 0.7, 0.0)) * 0.018;
         if (d < 0.002 * (1.0 + t * 0.35)) {
             hit = true;
             break;
         }
-        t += clamp(max(d, 0.0) * 0.75, 0.008, 0.3);
-        if (t > 14.0) break;
+        t += clamp(d * 0.7, 0.008, 0.28);
+        if (t > 10.0) break;
     }
-    float3 col = pal(0.02, u) * 0.03;
-    float sweep = allShockwaves(length((ro + rd * min(t, 6.0)).xz), u);
-    col += pal(0.7, u) * sweep * (0.35 + uDrumPulse(u));
+    float3 col = pal(0.05, u) * 0.05;
+    float shock = allShockwaves(length(ro + rd * min(t, 5.0)), u);
+    col += pal(0.15 + trap, u) * corona * (1.1 + uAudioBass(u) + uDrumPulse(u));
+    col += pal(0.7, u) * shock * (0.4 + uDrumPulse(u));
     if (hit) {
-        float3 n = tetraNormalArena(p, u);
-        float ndl = clamp(dot(n, safeNormalize(float3(0.2, 0.9, 0.2), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
-        col = pal(trap, u) * (0.2 + 0.8 * ndl);
-        col += pal(0.9, u) * sweep * 0.7;
+        float3 n = tetraNormalSolar(p, u);
+        float ndl = clamp(dot(n, safeNormalize(float3(0.3, 0.7, -0.4), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.0);
+        col = pal(trap * 0.8 + 0.12, u) * (0.35 + 0.65 * ndl);
+        col += pal(0.55, u) * fres * (0.7 + uGlow(u));
+        col += pal(0.9, u) * (0.25 + uDrumPulse(u) * 0.8 + uAudioBass(u) * 0.35);
     }
-    return col;
+    // Magnetic arcs: cheap analytic loops around the core.
+    float3 mid = ro + rd * min(t, 3.2);
+    float arcR = length(mid.xy);
+    float arc = exp(-28.0 * abs(arcR - (0.95 + 0.08 * sin(uCameraPhase(u) + mid.z * 3.0))));
+    arc *= 0.5 + 0.5 * sin(atan2(mid.y, mid.x) * 5.0 + uCameraPhase(u) * 1.3);
+    col += pal(0.42, u) * max(arc, 0.0) * (0.45 + uAudioHigh(u) + uDrumPulse(u) * 0.5);
+    col += pal(t * 0.08, u) * glowAcc * (0.7 + uGlow(u));
+    return sanitizeRGB(col);
+}
+
+// MARK: - Hyperbolic Escher Kaleidoscope
+
+float2 poincareFold(float2 p, constant SceneUniforms &u) {
+    float fly = uCameraPhase(u);
+    p = rot(p, fly * 0.11 + uTwist(u) * 0.2);
+    float sides = 5.0 + floor(uFold(u) * 3.0);
+    float ang = atan2(p.y, p.x);
+    float rad = length(p);
+    float sector = 6.2831853 / max(sides, 3.0);
+    ang = abs(fmod(ang + 3.14159265, sector) - sector * 0.5);
+    p = float2(cos(ang), sin(ang)) * rad;
+    for (int i = 0; i < 5; i++) {
+        float r2 = max(dot(p, p), 1e-5);
+        if (r2 > 0.98) {
+            p *= 0.98 / sqrt(r2);
+        }
+        // Hyperbolic inversion through a moving geodesic circle.
+        float2 c = float2(0.42 + 0.08 * sin(fly * 0.3 + float(i)), 0.18 * cos(fly * 0.21));
+        float2 d = p - c;
+        float k = (0.22 + 0.06 * uWarp(u)) / max(dot(d, d), 1e-4);
+        p = c + d * k;
+        p = abs(p);
+        if (p.x < p.y) p = p.yx;
+    }
+    return p;
+}
+
+float3 renderHyperbolicEscher(float2 uv, constant SceneUniforms &u) {
+    float2 p = uv * (1.15 + 0.15 * uPulsate(u) * uAudioBass(u));
+    float disk = length(p);
+    float2 q = poincareFold(p, u);
+    float filigree = 0.0;
+    float2 z = q;
+    for (int i = 0; i < 6; i++) {
+        z = abs(z) / max(dot(z, z), 1e-4) - float2(0.55 + 0.08 * uWarp(u), 0.42);
+        filigree += exp(-18.0 * abs(z.x * z.y));
+        z = rot(z, 0.7 + uTwist(u) * 0.15);
+    }
+    float bands = 0.5 + 0.5 * sin(length(q) * 18.0 - uCameraPhase(u) * 0.8 + uPalettePhase(u));
+    float edge = smoothstep(1.05, 0.72, disk);
+    float shock = allShockwaves(disk * 1.8, u);
+    float3 col = pal(bands * 0.6 + filigree * 0.08 + q.x, u) * (0.18 + 0.72 * bands);
+    col += pal(0.25 + filigree * 0.05, u) * filigree * (0.35 + uGlow(u) * 0.4);
+    col += pal(0.85, u) * shock * (0.4 + uDrumPulse(u));
+    col *= edge;
+    col += pal(0.1, u) * (1.0 - edge) * 0.08;
+    return sanitizeRGB(col);
+}
+
+// MARK: - Cyber Rain Vault
+
+float3 renderCyberVault(float2 uv, constant SceneUniforms &u) {
+    float fly = uCameraPhase(u) * (1.15 + 0.55 * uDrumPulse(u) + 0.25 * uAudioBass(u));
+    float2 p = uv;
+    float horizon = 0.08;
+    float3 col = pal(0.04, u) * 0.14;
+    // Perspective corridor walls and floor.
+    float z = 1.0 / max(abs(p.y - horizon) + 0.08, 0.04);
+    float x = p.x * z;
+    float scroll = fly * 1.6;
+    float lane = abs(fract(x * 0.35) - 0.5);
+    float wall = smoothstep(0.48, 0.18, abs(p.x) * z * 0.12);
+    float floorMask = smoothstep(horizon + 0.02, horizon - 0.35, p.y);
+    float ceilMask = smoothstep(horizon - 0.02, horizon + 0.55, p.y);
+
+    float rain = 0.0;
+    for (int i = 0; i < 7; i++) {
+        float fi = float(i);
+        float colX = (hash11(fi * 3.1) - 0.5) * 2.4;
+        float speed = 0.7 + hash11(fi * 5.7) * 1.1;
+        float y = fract(p.y * 0.8 + scroll * speed + hash11(fi * 9.2));
+        float streak = exp(-70.0 * abs(p.x - colX * (0.35 + 0.4 * z * 0.08)));
+        streak *= smoothstep(0.0, 0.15, y) * smoothstep(1.0, 0.55, y);
+        rain += streak * (0.45 + 0.55 * hash11(fi + floor(scroll * speed)));
+    }
+    float bars = smoothstep(0.08, 0.0, lane) * (0.35 + 0.65 * fract(z * 0.25 - scroll * 0.2));
+    float grid = smoothstep(0.04, 0.0, abs(fract(x * 0.5) - 0.5) - 0.46)
+        + smoothstep(0.04, 0.0, abs(fract((p.y - horizon) * z * 0.35 - scroll * 0.15) - 0.5) - 0.46);
+
+    col += pal(0.2 + z * 0.03, u) * wall * (0.12 + 0.25 * bars);
+    col += pal(0.55, u) * rain * (0.7 + uGlow(u) + uDrumPulse(u) * 0.6);
+    col += pal(0.75, u) * bars * wall * 0.35;
+    float3 floorCol = pal(0.3 + grid * 0.2, u) * (0.10 + 0.28 * grid);
+    floorCol += pal(0.6, u) * rain * 0.35;
+    floorCol += pal(0.85, u) * allShockwaves(abs(p.x) * 1.4 + z * 0.05, u) * (0.4 + uDrumPulse(u));
+    col = mix(col, floorCol, floorMask);
+    col += pal(0.15, u) * ceilMask * 0.08;
+    float fog = exp(-0.18 * z);
+    col = mix(pal(0.08, u) * 0.12, col, fog);
+    col += pal(0.9, u) * uDrumPulse(u) * 0.12;
+    return sanitizeRGB(col);
 }
 
 float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
@@ -831,6 +1073,9 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     if (scene == 9) return renderTruchet(uv, u);
     if (scene == 12) return renderLaserRibbon(uv, u);
     if (scene == 13) return renderCymatic(uv, u);
+    if (scene == 15) return renderVoronoiCrystal(uv, u);
+    if (scene == 17) return renderHyperbolicEscher(uv, u);
+    if (scene == 18) return renderCyberVault(uv, u);
 
     float3 ro;
     float3 ta;
@@ -864,14 +1109,20 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
         ro = float3(0.0, 1.15, -2.2 + 0.15 * sin(fly * 0.1));
         ta = float3(0.0, 0.2, 2.4);
     } else if (scene == 14) {
-        float ang = fly * 0.18;
-        ro = float3(sin(ang) * 3.4, 1.1, cos(ang) * 3.4);
-        ta = float3(0.0, 0.4, 0.0);
+        float ang = fly * 0.10;
+        ro = float3(sin(ang) * 2.05, 1.92, cos(ang) * 2.05);
+        ta = float3(0.0, 0.28, 0.0);
+    } else if (scene == 16) {
+        float ang = fly * 0.16;
+        ro = float3(sin(ang) * 2.35, 0.28 * sin(fly * 0.27), cos(ang) * 2.35);
+        ta = float3(0.0);
     } else {
         ro = float3(sin(fly * 0.12) * 0.5, cos(fly * 0.1) * 0.4, -2.8 + 0.2 * sin(fly * 0.07));
         ta = float3(0.0, 0.0, 0.4);
     }
     float zoom = 1.35 - 0.25 * uPulsate(u) * uModPulse(u) * uAudioBass(u);
+    if (scene == 14) zoom = 0.92 - 0.08 * uPulsate(u) * uAudioBass(u);
+    if (scene == 16) zoom = 1.15 - 0.12 * uPulsate(u) * uAudioBass(u);
     float3 rd = cameraRay(uv, ro, ta, zoom);
     if (scene == 0) return renderHilbert(ro, rd, u);
     if (scene == 1) return renderLSystem(ro, rd, u);
@@ -882,6 +1133,7 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     if (scene == 10) return renderFerrofluid(ro, rd, u);
     if (scene == 11) return renderTerrain(ro, rd, u);
     if (scene == 14) return renderArena(ro, rd, u);
+    if (scene == 16) return renderSolarCore(ro, rd, u);
     return renderApollonian(ro, rd, u);
 }
 

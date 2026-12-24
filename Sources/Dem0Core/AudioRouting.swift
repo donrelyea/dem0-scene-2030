@@ -39,6 +39,30 @@ public enum ModulationSource: String, CaseIterable, Codable, Sendable, Identifia
     }
 }
 
+public enum ModulationMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case direct
+    case additive
+    case subtractive
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .direct: return "Direct"
+        case .additive: return "Additive (+)"
+        case .subtractive: return "Subtractive (−)"
+        }
+    }
+
+    public var sign: Float {
+        switch self {
+        case .direct: return 0
+        case .additive: return 1
+        case .subtractive: return -1
+        }
+    }
+}
+
 public enum ModulationTarget: String, CaseIterable, Codable, Sendable, Identifiable {
     case mandelbulbPower
     case cameraSpeed
@@ -83,6 +107,43 @@ public enum ModulationTarget: String, CaseIterable, Codable, Sendable, Identifia
         default: return 0...1
         }
     }
+
+    /// Angular / cyclic targets can keep drifting in one direction.
+    public var isCyclic: Bool {
+        switch self {
+        case .twist, .warpFold, .palettePhaseOffset:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+public enum ModulationMapping {
+    public static func cosinePingPong(_ accumulator: Float, lo: Float, hi: Float) -> Float {
+        let width = hi - lo
+        guard width > Float(1e-6), accumulator.isFinite else { return lo }
+        let unit = Float(0.5) - Float(0.5) * cos(Float.pi * accumulator / width)
+        let mapped = lo + width * unit
+        return mapped.isFinite ? min(hi, max(lo, mapped)) : lo
+    }
+
+    public static func cosinePingPongSeed(_ value: Float, lo: Float, hi: Float) -> Float {
+        let width = hi - lo
+        guard width > Float(1e-6) else { return lo }
+        let unit = min(Float(1), max(Float(0), value.isFinite ? (value - lo) / width : Float(0)))
+        let cosine = min(Float(1), max(Float(-1), Float(1) - Float(2) * unit))
+        return acos(cosine) / Float.pi * width
+    }
+
+    public static func wrap(_ accumulator: Float, lo: Float, hi: Float) -> Float {
+        let width = hi - lo
+        guard width > Float(1e-6), accumulator.isFinite else { return lo }
+        var t = (accumulator - lo).truncatingRemainder(dividingBy: width)
+        if t < 0 { t += width }
+        let mapped = lo + t
+        return mapped.isFinite ? mapped : lo
+    }
 }
 
 public struct ParameterRoute: Identifiable, Equatable, Codable, Sendable {
@@ -96,6 +157,8 @@ public struct ParameterRoute: Identifiable, Equatable, Codable, Sendable {
     public var maxValue: Float
     public var attackMs: Float
     public var releaseMs: Float
+    public var mode: ModulationMode
+    public var driftRate: Float
 
     public init(
         id: UUID = UUID(),
@@ -107,7 +170,9 @@ public struct ParameterRoute: Identifiable, Equatable, Codable, Sendable {
         minValue: Float? = nil,
         maxValue: Float? = nil,
         attackMs: Float = 80,
-        releaseMs: Float = 650
+        releaseMs: Float = 650,
+        mode: ModulationMode = .direct,
+        driftRate: Float = 0.40
     ) {
         self.id = id
         self.enabled = enabled
@@ -119,10 +184,13 @@ public struct ParameterRoute: Identifiable, Equatable, Codable, Sendable {
         self.maxValue = maxValue ?? target.defaultRange.upperBound
         self.attackMs = attackMs
         self.releaseMs = releaseMs
+        self.mode = mode
+        self.driftRate = driftRate
     }
 
     enum CodingKeys: String, CodingKey {
         case id, enabled, source, target, amount, invert, minValue, maxValue, attackMs, releaseMs
+        case mode, driftRate
     }
 
     public init(from decoder: Decoder) throws {
@@ -137,6 +205,8 @@ public struct ParameterRoute: Identifiable, Equatable, Codable, Sendable {
         maxValue = try container.decode(Float.self, forKey: .maxValue)
         attackMs = try container.decodeIfPresent(Float.self, forKey: .attackMs) ?? 80
         releaseMs = try container.decodeIfPresent(Float.self, forKey: .releaseMs) ?? 650
+        mode = try container.decodeIfPresent(ModulationMode.self, forKey: .mode) ?? .direct
+        driftRate = try container.decodeIfPresent(Float.self, forKey: .driftRate) ?? 0.40
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -151,6 +221,37 @@ public struct ParameterRoute: Identifiable, Equatable, Codable, Sendable {
         try container.encode(maxValue, forKey: .maxValue)
         try container.encode(attackMs, forKey: .attackMs)
         try container.encode(releaseMs, forKey: .releaseMs)
+        try container.encode(mode, forKey: .mode)
+        try container.encode(driftRate, forKey: .driftRate)
+    }
+
+    public var rangeWidth: Float {
+        abs(maxValue - minValue)
+    }
+
+    public var usesTightRange: Bool {
+        let full = target.defaultRange.upperBound - target.defaultRange.lowerBound
+        return rangeWidth < max(full * Float(0.45), Float(1e-4))
+    }
+
+    /// Map an integrated accumulator onto the route's safe output.
+    public func mapDrift(_ accumulator: Float) -> Float {
+        let lo = min(minValue, maxValue)
+        let hi = max(minValue, maxValue)
+        if (target == .twist || target == .palettePhaseOffset) && !usesTightRange {
+            // Unbounded phase: shaders treat these as continuous angles / cosine phases.
+            return accumulator.isFinite ? accumulator : lo
+        }
+        return ModulationMapping.cosinePingPong(accumulator, lo: lo, hi: hi)
+    }
+
+    public func seedDrift(base: Float) -> Float {
+        let lo = min(minValue, maxValue)
+        let hi = max(minValue, maxValue)
+        if (target == .twist || target == .palettePhaseOffset) && !usesTightRange {
+            return base.isFinite ? base : lo
+        }
+        return ModulationMapping.cosinePingPongSeed(base, lo: lo, hi: hi)
     }
 
     public static func mandelbulbDBDuck() -> ParameterRoute {

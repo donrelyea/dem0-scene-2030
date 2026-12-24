@@ -88,12 +88,14 @@ public struct SceneSequencerSettings: Equatable, Codable, Sendable {
 public struct RouteSmoother: Sendable {
     private var envelopes: [UUID: Float] = [:]
     private var slewed: [ModulationTarget: Float] = [:]
+    private var accumulators: [UUID: Float] = [:]
 
     public init() {}
 
     public mutating func reset() {
         envelopes.removeAll()
         slewed.removeAll()
+        accumulators.removeAll()
     }
 
     public mutating func apply(
@@ -117,18 +119,36 @@ public struct RouteSmoother: Sendable {
             envelopes[route.id] = envelope
             smoothedLevels = write(envelope, source: route.source, into: smoothedLevels)
 
-            var shapedRoute = route
-            let evaluated = shapedRoute.evaluate(base: baseValue(route.target, in: next), levels: smoothedLevels)
+            let base = baseValue(route.target, in: next)
+            let evaluated: Float
+            if route.mode == .direct {
+                evaluated = route.evaluate(base: base, levels: smoothedLevels)
+            } else {
+                let drive = clamp01(route.invert ? (1 - envelope) : envelope)
+                let amount = clamp01(route.amount)
+                let rate = max(route.driftRate.isFinite ? route.driftRate : 0.40, 0.01)
+                var accumulator = accumulators[route.id] ?? route.seedDrift(base: baseValue(route.target, in: preset))
+                accumulator += dt * route.mode.sign * drive * amount * rate
+                if !accumulator.isFinite {
+                    accumulator = route.seedDrift(base: base)
+                }
+                // Keep the phase finite across very long sessions without a visible snap.
+                if abs(accumulator) > 4096 {
+                    accumulator = accumulator.truncatingRemainder(dividingBy: 256)
+                }
+                accumulators[route.id] = accumulator
+                evaluated = route.mapDrift(accumulator)
+            }
             let applied: Float
             if route.target.isStructural {
                 let previousValue = slewed[route.target] ?? baseValue(route.target, in: preset)
-                let width = route.target.defaultRange.upperBound - route.target.defaultRange.lowerBound
+                let width = max(route.target.defaultRange.upperBound - route.target.defaultRange.lowerBound, 0.05)
                 let maxDelta = width * lerp(3.2, 0.28, damping) * dt
                 let delta = min(max(evaluated - previousValue, -maxDelta), maxDelta)
                 applied = previousValue + delta
-                slewed[route.target] = applied
+                slewed[route.target] = applied.isFinite ? applied : previousValue
             } else {
-                applied = evaluated
+                applied = evaluated.isFinite ? evaluated : base
             }
             next = write(applied, target: route.target, into: next)
         }
@@ -136,6 +156,7 @@ public struct RouteSmoother: Sendable {
         // Drop envelopes for deleted routes.
         let liveIDs = Set(preset.audioRoutes.map(\.id))
         envelopes = envelopes.filter { liveIDs.contains($0.key) }
+        accumulators = accumulators.filter { liveIDs.contains($0.key) }
         return next
     }
 

@@ -46,13 +46,26 @@ static inline float uWaveAge0(constant SceneUniforms &u) { return u.row9.y; }
 static inline float uWaveAge1(constant SceneUniforms &u) { return u.row9.z; }
 static inline float uWaveAge2(constant SceneUniforms &u) { return u.row9.w; }
 static inline float uCameraSpeed(constant SceneUniforms &u) { return u.row1.x; }
-static inline float uWarp(constant SceneUniforms &u) { return u.row1.y; }
+static inline float uWarp(constant SceneUniforms &u) {
+    float w = u.row1.y;
+    if (!isfinite(w)) return 0.65;
+    if (w >= 0.0 && w <= 1.0) return w;
+    // Additive drift can leave the slider range; fold smoothly so mix factors stay valid.
+    return 0.5 - 0.5 * cos(w * 3.14159265);
+}
 static inline float uPulsate(constant SceneUniforms &u) { return u.row1.z; }
 static inline float uGlow(constant SceneUniforms &u) { return u.row1.w; }
 static inline float uFold(constant SceneUniforms &u) { return u.row2.x; }
 static inline float uTubeRadius(constant SceneUniforms &u) { return u.row2.y; }
-static inline float uTwist(constant SceneUniforms &u) { return u.row2.z; }
-static inline float uPower(constant SceneUniforms &u) { return u.row2.w; }
+static inline float uTwist(constant SceneUniforms &u) {
+    float t = u.row2.z;
+    return isfinite(t) ? t : 0.5;
+}
+static inline float uPower(constant SceneUniforms &u) {
+    float p = u.row2.w;
+    if (!isfinite(p)) return 8.0;
+    return clamp(p, 4.0, 12.0);
+}
 static inline float uIfsMode(constant SceneUniforms &u) { return u.row3.x; }
 static inline float uAudioSub(constant SceneUniforms &u) { return u.row3.y; }
 static inline float uAudioBass(constant SceneUniforms &u) { return u.row3.z; }
@@ -61,7 +74,10 @@ static inline float uAudioHigh(constant SceneUniforms &u) { return u.row4.x; }
 static inline float uAudioAir(constant SceneUniforms &u) { return u.row4.y; }
 static inline float uOnset(constant SceneUniforms &u) { return u.row4.z; }
 static inline float uPalCycle(constant SceneUniforms &u) { return u.row4.w; }
-static inline float uPalPhase(constant SceneUniforms &u) { return u.row5.x; }
+static inline float uPalPhase(constant SceneUniforms &u) {
+    float p = u.row5.x;
+    return isfinite(p) ? p : 0.0;
+}
 static inline float uPalFreq(constant SceneUniforms &u) { return u.row5.y; }
 static inline float uSaturation(constant SceneUniforms &u) { return u.row5.z; }
 static inline float uContrast(constant SceneUniforms &u) { return u.row5.w; }
@@ -101,6 +117,10 @@ static inline float hash11(float n) {
 
 static inline float hash21(float2 p) {
     return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453123);
+}
+
+static inline float2 hash22(float2 p) {
+    return float2(hash21(p), hash21(p + float2(19.17, 7.31)));
 }
 
 static inline float hash31(float3 p) {
