@@ -869,12 +869,30 @@ float3 renderCymatic(float2 uv, constant SceneUniforms &u) {
 
 // MARK: - Spectrum Arena
 
-float arenaPillarHeight(float id, float band, constant SceneUniforms &u, thread float &level) {
-    float low = mix(uAudioSub(u), uAudioBass(u), 0.55);
-    float high = mix(uAudioMid(u), uAudioAir(u), band);
-    level = mix(low, high, band);
-    float idle = 0.55 + 0.12 * sin(uCameraPhase(u) * 0.6 + id * 0.4);
-    return idle + level * 2.4 + uAudioBass(u) * 0.35 + uDrumPulse(u) * 1.1;
+float arenaBandEnergy(float sweep, constant SceneUniforms &u) {
+    float x = clamp(sweep, 0.0, 1.0) * 4.0;
+    float sub = clamp(uAudioSub(u), 0.0, 1.0);
+    float bass = clamp(uAudioBass(u), 0.0, 1.0);
+    float mid = clamp(uAudioMid(u), 0.0, 1.0);
+    float high = clamp(uAudioHigh(u), 0.0, 1.0);
+    float air = clamp(uAudioAir(u), 0.0, 1.0);
+    if (x < 1.0) return mix(sub, bass, x);
+    if (x < 2.0) return mix(bass, mid, x - 1.0);
+    if (x < 3.0) return mix(mid, high, x - 2.0);
+    return mix(high, air, x - 3.0);
+}
+
+float arenaSweep(float id, float pillars) {
+    float u = (id + 0.5) / max(pillars, 1.0);
+    // Mirror the spectrum so the ring reads as a symmetric circular analyzer.
+    return u < 0.5 ? u * 2.0 : (1.0 - u) * 2.0;
+}
+
+float arenaPillarHeight(float id, float sweep, constant SceneUniforms &u, thread float &level) {
+    level = arenaBandEnergy(sweep, u);
+    float lowEnd = 1.0 - smoothstep(0.0, 0.42, sweep);
+    float idle = 0.42 + 0.06 * sin(uCameraPhase(u) * 0.6 + id * 0.4);
+    return idle + level * 3.6 + uDrumPulse(u) * lowEnd * 1.7;
 }
 
 float arenaDE(float3 p, constant SceneUniforms &u, thread float &trap) {
@@ -885,9 +903,9 @@ float arenaDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     float id = floor((ang + 3.14159265) / sector);
     float localAng = (id + 0.5) * sector - 3.14159265;
     float2 center = float2(cos(localAng), sin(localAng)) * ringR;
-    float band = fract(id / pillars);
+    float sweepBand = arenaSweep(id, pillars);
     float level = 0.0;
-    float h = arenaPillarHeight(id, band, u, level);
+    float h = arenaPillarHeight(id, sweepBand, u, level);
     float2 dxy = p.xz - center;
     float radial = length(dxy) - 0.28;
     float height = abs(p.y - h * 0.5) - h * 0.5;
@@ -895,7 +913,7 @@ float arenaDE(float3 p, constant SceneUniforms &u, thread float &trap) {
 
     float floorD = p.y;
     float d = min(pillar, floorD);
-    trap = (pillar < floorD) ? (0.2 + level) : -1.0;
+    trap = (pillar < floorD) ? sweepBand : -1.0;
     return d;
 }
 
@@ -939,11 +957,14 @@ float3 renderArena(float3 ro, float3 rd, constant SceneUniforms &u) {
             col += pal(0.5, u) * grid * 0.28;
             col += pal(0.85, u) * sweep * (0.55 + uDrumPulse(u));
         } else {
-            float level = max(trap - 0.2, 0.0);
+            float sweepBand = clamp(trap, 0.0, 1.0);
+            float level = arenaBandEnergy(sweepBand, u);
             float cap = smoothstep(0.55, 0.9, n.y);
-            col = pal(level * 0.55 + p.y * 0.12 + uPalettePhase(u) * 0.05, u) * (0.28 + 0.72 * ndl);
-            col += pal(0.85, u) * cap * (0.55 + level * 0.4);
-            col += pal(0.7, u) * (0.08 + level * 0.25 + uDrumPulse(u) * 0.25);
+            float hue = sweepBand * 0.82 + uPalettePhase(u) * 0.08;
+            col = pal(hue, u) * (0.32 + 0.78 * ndl);
+            col += pal(hue + 0.08, u) * (0.12 + 0.35 * level);
+            col += pal(hue + 0.18, u) * cap * (0.7 + level * 0.55);
+            col += pal(hue, u) * uDrumPulse(u) * (1.0 - sweepBand) * 0.35;
         }
     }
     return sanitizeRGB(col);
