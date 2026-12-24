@@ -56,6 +56,48 @@ final class MetalRenderTests: XCTestCase {
         XCTAssertTrue(means.r.isFinite && means.g.isFinite && means.b.isFinite)
     }
 
+    func testFerrofluidOrbQuietAndDrumHitStayVisibleAndDistinct() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else {
+            throw XCTSkip("Metal device unavailable")
+        }
+        guard let renderer = MetalRenderer() else {
+            throw XCTSkip("Metal renderer unavailable")
+        }
+
+        let quietAudio = BandLevels(sub: 0.04, bass: 0.05, mid: 0.04, highMid: 0.03, air: 0.02, onset: 0.0, rms: 0.04)
+        let hitAudio = BandLevels(sub: 0.92, bass: 0.96, mid: 0.45, highMid: 0.72, air: 0.28, onset: 0.95, rms: 0.88)
+        let quietPixels = renderPixels(renderer, palette: .amigaNeon, frames: 8, scene: .ferrofluidOrb, audio: quietAudio)
+        let hitPixels = renderPixels(renderer, palette: .amigaNeon, frames: 8, scene: .ferrofluidOrb, audio: hitAudio)
+        let quiet = means(from: quietPixels)
+        let hit = means(from: hitPixels)
+
+        assertVisibleFerro(quiet, label: "quiet")
+        assertVisibleFerro(hit, label: "drum hit")
+
+        XCTAssertEqual(quietPixels.count, hitPixels.count)
+        var delta: Float = 0
+        let count = Float(max(quietPixels.count / 4, 1))
+        for i in stride(from: 0, to: quietPixels.count, by: 4) {
+            let db = abs(Float(quietPixels[i]) - Float(hitPixels[i])) / Float(255)
+            let dg = abs(Float(quietPixels[i + 1]) - Float(hitPixels[i + 1])) / Float(255)
+            let dr = abs(Float(quietPixels[i + 2]) - Float(hitPixels[i + 2])) / Float(255)
+            delta += (dr + dg + db) / Float(3)
+        }
+        delta /= count
+        XCTAssertGreaterThan(delta, Float(0.012), "A drum hit did not change the ferrofluid orb")
+        XCTAssertLessThan(delta, Float(0.55), "A drum hit flooded or collapsed the ferrofluid frame")
+    }
+
+    private func assertVisibleFerro(_ means: Means, label: String) {
+        let luma: Float = 0.2126 * means.r + 0.7152 * means.g + 0.0722 * means.b
+        let chroma: Float = abs(means.r - means.g) + abs(means.g - means.b) + abs(means.b - means.r)
+        XCTAssertTrue(means.r.isFinite && means.g.isFinite && means.b.isFinite, "Ferrofluid \(label) produced NaN")
+        XCTAssertGreaterThan(luma, Float(0.06), "Ferrofluid \(label) frame was near-black")
+        XCTAssertGreaterThan(means.r + means.g + means.b, Float(0.16), "Ferrofluid \(label) frame was too dark")
+        XCTAssertLessThan(max(means.r, means.g, means.b), Float(0.92), "Ferrofluid \(label) frame flooded bright")
+        XCTAssertGreaterThan(chroma, Float(0.02), "Ferrofluid \(label) frame lost color")
+    }
+
     private struct Means {
         var r: Float
         var g: Float
@@ -74,27 +116,47 @@ final class MetalRenderTests: XCTestCase {
         preset.palettePreset = palette
         preset.scene.scene = scene
         preset.glitch.feedback = 0.28
+        let pixels = renderPixels(renderer, palette: palette, frames: frames, scene: scene, audio: audio, preset: preset)
+        return means(from: pixels)
+    }
+
+    private func renderPixels(
+        _ renderer: MetalRenderer,
+        palette: PalettePreset,
+        frames: Int,
+        scene: SceneKind,
+        audio: BandLevels,
+        preset: VisualizerPreset? = nil
+    ) -> [UInt8] {
+        var next = preset ?? VisualizerPreset.default
+        if preset == nil {
+            next.palette = palette.palette
+            next.palettePreset = palette
+            next.scene.scene = scene
+            next.glitch.feedback = 0.28
+        }
         let width = 64
         let height = 36
         let pixels = renderer.renderBGRAFrames(
             width: width,
             height: height,
             frames: frames,
-            preset: preset,
+            preset: next,
             audio: audio
         )
         XCTAssertEqual(pixels.count, width * height * 4)
+        return pixels
+    }
+
+    private func means(from pixels: [UInt8]) -> Means {
         var r: Float = 0
         var g: Float = 0
         var b: Float = 0
-        let count = Float(width * height)
+        let count = Float(max(pixels.count / 4, 1))
         for i in stride(from: 0, to: pixels.count, by: 4) {
-            let bb = Float(pixels[i]) / 255
-            let gg = Float(pixels[i + 1]) / 255
-            let rr = Float(pixels[i + 2]) / 255
-            b += bb
-            g += gg
-            r += rr
+            b += Float(pixels[i]) / Float(255)
+            g += Float(pixels[i + 1]) / Float(255)
+            r += Float(pixels[i + 2]) / Float(255)
         }
         return Means(r: r / count, g: g / count, b: b / count)
     }

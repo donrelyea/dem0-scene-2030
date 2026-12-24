@@ -624,23 +624,74 @@ float allShockwaves(float radius, constant SceneUniforms &u) {
 
 // MARK: - Ferrofluid Orb
 
-float ferrofluidDE(float3 p, constant SceneUniforms &u, thread float &trap) {
-    float pulse = uDrumPulse(u);
-    float3 q = p;
-    q.xy = rot(q.xy, uCameraPhase(u) * 0.15);
+float ferroSpikeLobe(float3 n, float3 dir, float sharpness) {
+    float c = clamp(dot(n, dir), 0.0, 1.0);
+    return pow(max(c, 1e-5), sharpness);
+}
+
+float ferroSpikeField(float3 n, float phase) {
+    // Smooth conical magnetic lobes. Sharpness stays finite so the field is
+    // steep but still marchable once the SDF is Lipschitz-scaled.
+    float3 a = safeNormalize(float3(0.15 * sin(phase * 0.35), 1.0, 0.08 * cos(phase * 0.27)), float3(0.0, 1.0, 0.0));
     float spikes = 0.0;
-    float3 nrm = safeNormalize(q, float3(0.0, 1.0, 0.0));
-    spikes += pow(max(abs(nrm.x), 1e-4), 8.0);
-    spikes += pow(max(abs(nrm.y), 1e-4), 8.0);
-    spikes += pow(max(abs(nrm.z), 1e-4), 8.0);
-    spikes += 0.5 * pow(max(abs(nrm.x + nrm.y), 1e-4), 10.0);
-    float radius = 0.72 + 0.04 * uAudioBass(u) + pulse * (0.10 + 0.28 * spikes) + 0.06 * uAudioHigh(u) * spikes;
-    trap = length(q);
-    return length(q) - radius;
+    spikes = max(spikes, ferroSpikeLobe(n, float3(1.0, 0.0, 0.0), 18.0));
+    spikes = max(spikes, ferroSpikeLobe(n, float3(-1.0, 0.0, 0.0), 18.0));
+    spikes = max(spikes, ferroSpikeLobe(n, float3(0.0, 1.0, 0.0), 18.0));
+    spikes = max(spikes, ferroSpikeLobe(n, float3(0.0, -1.0, 0.0), 18.0));
+    spikes = max(spikes, ferroSpikeLobe(n, float3(0.0, 0.0, 1.0), 18.0));
+    spikes = max(spikes, ferroSpikeLobe(n, float3(0.0, 0.0, -1.0), 18.0));
+    float3 d0 = safeNormalize(float3(1.0, 1.0, 1.0), a);
+    float3 d1 = safeNormalize(float3(-1.0, 1.0, 1.0), a);
+    float3 d2 = safeNormalize(float3(1.0, -1.0, 1.0), a);
+    float3 d3 = safeNormalize(float3(1.0, 1.0, -1.0), a);
+    spikes = max(spikes, ferroSpikeLobe(n, d0, 22.0));
+    spikes = max(spikes, ferroSpikeLobe(n, d1, 22.0));
+    spikes = max(spikes, ferroSpikeLobe(n, d2, 22.0));
+    spikes = max(spikes, ferroSpikeLobe(n, d3, 22.0));
+    spikes = max(spikes, ferroSpikeLobe(n, -d0, 22.0));
+    spikes = max(spikes, ferroSpikeLobe(n, -d1, 22.0));
+    spikes = max(spikes, ferroSpikeLobe(n, -d2, 22.0));
+    spikes = max(spikes, ferroSpikeLobe(n, -d3, 22.0));
+    return clamp(spikes, 0.0, 1.0);
+}
+
+float ferroDrive(constant SceneUniforms &u) {
+    float pulse = clamp(uDrumPulse(u), 0.0, 1.0);
+    float bass = clamp(uAudioBass(u), 0.0, 1.0);
+    float snap = clamp(uAudioHigh(u), 0.0, 1.0);
+    return clamp(pulse * 0.92 + bass * 0.28 + snap * 0.18, 0.0, 1.0);
+}
+
+float ferroRadius(float3 n, constant SceneUniforms &u) {
+    float phase = uCameraPhase(u);
+    float breath = 0.016 * sin(phase * 1.15) + 0.010 * sin(phase * 1.9 + n.y * 2.4 + n.x * 1.3);
+    float drive = ferroDrive(u);
+    float spikes = ferroSpikeField(n, phase);
+    // Quiet: sleek orb with a whisper of undulation. Hits: conical spikes, not a uniform inflate.
+    float idle = 0.70 + breath + 0.025 * clamp(uAudioBass(u), 0.0, 1.0) + 0.035 * spikes;
+    float grown = drive * (0.045 + 0.32 * spikes);
+    return clamp(idle + grown, 0.62, 1.12);
+}
+
+float ferrofluidDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float3 q = p;
+    q.xz = rot(q.xz, uCameraPhase(u) * 0.12);
+    q.xy = rot(q.xy, uCameraPhase(u) * 0.05);
+    float r = length(q);
+    float3 n = safeNormalize(q, float3(0.0, 1.0, 0.0));
+    float radius = ferroRadius(n, u);
+    trap = ferroSpikeField(n, uCameraPhase(u));
+    // Radial displacement is not a Euclidean SDF. Scale by a Lipschitz bound
+    // so sharp cones cannot be stepped over.
+    float drive = ferroDrive(u);
+    float lipschitz = 1.15 + 7.5 * drive;
+    float bound = r - 1.16;
+    float displaced = (r - radius) / lipschitz;
+    return max(displaced, bound * 0.35);
 }
 
 float3 tetraNormalFerro(float3 p, constant SceneUniforms &u) {
-    float e = 0.002;
+    float e = 0.0016;
     float2 k = float2(1.0, -1.0);
     float dummy;
     float3 n =
@@ -652,33 +703,53 @@ float3 tetraNormalFerro(float3 p, constant SceneUniforms &u) {
 }
 
 float3 renderFerrofluid(float3 ro, float3 rd, constant SceneUniforms &u) {
-    float t = 0.0;
+    float t = 0.02;
     float trap = 0.0;
     float3 p = ro;
     bool hit = false;
-    for (int i = 0; i < 52; i++) {
+    float glowAcc = 0.0;
+    for (int i = 0; i < 64; i++) {
         p = ro + rd * t;
+        float bound = length(p) - 1.18;
+        if (bound > 0.08) {
+            t += bound * 0.85;
+            if (t > 8.0) break;
+            continue;
+        }
         float d = ferrofluidDE(p, u, trap);
-        if (d < 0.0015 * (1.0 + t * 0.4)) {
+        glowAcc += exp(-16.0 * abs(d)) * (0.010 + 0.016 * uGlow(u));
+        if (d < 0.0012 * (1.0 + t * 0.35)) {
             hit = true;
             break;
         }
-        t += clamp(d * 0.85, 0.004, 0.28);
+        t += clamp(d * 0.45, 0.0025, 0.16);
         if (t > 8.0) break;
     }
-    float3 col = pal(0.04, u) * 0.04;
-    float corona = allShockwaves(length(ro + rd * min(t, 4.0)), u) * (0.25 + uDrumPulse(u));
-    col += pal(0.8, u) * corona;
+    float pulse = clamp(uDrumPulse(u), 0.0, 1.0);
+    float3 col = pal(0.06, u) * 0.07;
+    float3 sampleP = ro + rd * min(t, 4.5);
+    float radial = length(sampleP);
+    float corona = exp(-7.5 * abs(radial - 0.78)) * (0.22 + 0.55 * pulse + 0.18 * uAudioBass(u));
+    corona += allShockwaves(radial, u) * (0.28 + pulse);
+    col += pal(0.78, u) * corona;
+    col += pal(0.4, u) * glowAcc * (0.65 + uGlow(u));
     if (hit) {
         float3 n = tetraNormalFerro(p, u);
-        float fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 2.4);
-        float ndl = clamp(dot(n, safeNormalize(float3(0.35, 0.75, -0.25), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
-        float tip = clamp((length(p) - 0.72) * 3.0, 0.0, 1.0);
-        col = pal(tip * 0.6 + fres, u) * (0.15 + 0.7 * ndl);
-        col += pal(0.65, u) * fres * (0.45 + 0.55 * uDrumPulse(u));
-        col += pal(0.9, u) * tip * uDrumPulse(u) * (0.4 + uGlow(u));
+        float3 light = safeNormalize(float3(0.42, 0.78, -0.38), float3(0.0, 1.0, 0.0));
+        float3 halfV = safeNormalize(light - rd, float3(0.0, 1.0, 0.0));
+        float ndl = clamp(dot(n, light), 0.0, 1.0);
+        float spec = pow(max(dot(n, halfV), 1e-5), 56.0);
+        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.6);
+        float3 refl = reflect(rd, n);
+        float3 env = pal(0.42 + 0.28 * refl.y + 0.12 * refl.x, u);
+        float tip = clamp(trap, 0.0, 1.0);
+        float3 metal = mix(pal(0.18 + tip * 0.45, u), env, 0.62);
+        col = metal * (0.22 + 0.58 * ndl);
+        col += pal(0.92, u) * spec * (0.75 + 0.35 * uGlow(u));
+        col += pal(0.68, u) * fres * (0.50 + 0.45 * pulse + 0.25 * uGlow(u));
+        col += pal(0.85, u) * tip * (0.12 + 0.70 * pulse);
     }
-    return col;
+    return sanitizeRGB(col);
 }
 
 // MARK: - Shockwave Cyber Terrain
@@ -1103,8 +1174,9 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
         ro = float3(0.15 * sin(fly * 0.12), 0.2, -2.4 + 0.15 * sin(fly * 0.08));
         ta = float3(0.0, 0.1, 0.6);
     } else if (scene == 10) {
-        ro = float3(0.0, 0.15, -2.6);
-        ta = float3(0.0);
+        float ang = fly * 0.11;
+        ro = float3(sin(ang) * 2.42, 0.28 + 0.05 * sin(fly * 0.27), -cos(ang) * 2.42);
+        ta = float3(0.0, 0.02, 0.0);
     } else if (scene == 11) {
         ro = float3(0.0, 1.15, -2.2 + 0.15 * sin(fly * 0.1));
         ta = float3(0.0, 0.2, 2.4);
@@ -1121,6 +1193,7 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
         ta = float3(0.0, 0.0, 0.4);
     }
     float zoom = 1.35 - 0.25 * uPulsate(u) * uModPulse(u) * uAudioBass(u);
+    if (scene == 10) zoom = 1.06 - 0.06 * uPulsate(u) * uAudioBass(u);
     if (scene == 14) zoom = 0.92 - 0.08 * uPulsate(u) * uAudioBass(u);
     if (scene == 16) zoom = 1.15 - 0.12 * uPulsate(u) * uAudioBass(u);
     float3 rd = cameraRay(uv, ro, ta, zoom);
