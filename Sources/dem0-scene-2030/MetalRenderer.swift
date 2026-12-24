@@ -20,11 +20,15 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     private var lastScene: SceneKind = .hilbertTorus
     private var offscreenDestTexture: MTLTexture?
     private var offscreenDestSize: CGSize = .zero
+    private let motion = VisualMotionEngine()
+    private var lastMotionTime: Float = 0
+    private var motionPrimed = false
 
     var preset: VisualizerPreset = .default
     var audio: BandLevels = .zero
     var time: Float = 0
     var onFrame: ((Double) -> Void)?
+    var onSceneChanged: ((SceneKind) -> Void)?
 
     private var lastTimestamp: CFTimeInterval = CACurrentMediaTime()
     private var fpsAccum: Double = 0
@@ -90,10 +94,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         if sceneTexture == nil || textureSize != size {
             rebuildTextures(size: size)
         }
-        if preset.scene.scene != lastScene {
-            needsFeedbackClear = true
-            lastScene = preset.scene.scene
-        }
+        stepMotion(dt: Float(dt), time: time)
         guard
             let drawable = view.currentDrawable,
             let sceneTexture,
@@ -121,6 +122,20 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     /// Call once at the start of an export so feedback trails accumulate across frames.
     func beginOffscreenExport() {
         needsFeedbackClear = true
+        motion.reset(preset: preset)
+        lastMotionTime = 0
+        motionPrimed = false
+    }
+
+    private func stepMotion(dt: Float, time: Float) {
+        let step = motionPrimed ? max(dt, 1.0 / 240.0) : 1.0 / 60.0
+        let applied = motion.step(dt: step, preset: preset, audio: audio)
+        motionPrimed = true
+        lastMotionTime = time
+        if applied.scene.scene != preset.scene.scene {
+            onSceneChanged?(applied.scene.scene)
+        }
+        lastScene = applied.scene.scene
     }
 
     func renderOffscreen(
@@ -139,10 +154,8 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             if sceneTexture == nil || textureSize != size {
                 rebuildTextures(size: size)
             }
-            if preset.scene.scene != lastScene {
-                needsFeedbackClear = true
-                lastScene = preset.scene.scene
-            }
+            let dt = motionPrimed ? max(time - lastMotionTime, 1.0 / 240.0) : 1.0 / 60.0
+            stepMotion(dt: dt, time: time)
             guard
                 let sceneTexture,
                 let ping,
@@ -215,14 +228,18 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         var sceneU = SceneUniforms.make(
             size: SIMD2(Float(sceneSize.width), Float(sceneSize.height)),
             time: time,
-            preset: preset,
-            audio: audio
+            preset: motion.appliedPreset,
+            audio: audio,
+            phases: motion.phases,
+            blend: motion.blend,
+            applyRoutes: false
         )
         var postU = PostUniforms.make(
             size: SIMD2(Float(outputSize.width), Float(outputSize.height)),
             time: time,
-            preset: preset,
-            audio: audio
+            preset: motion.appliedPreset,
+            audio: audio,
+            applyRoutes: false
         )
 
         let prev = usePingAsPrev ? ping : pong
@@ -315,6 +332,9 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         self.preset = preset
         self.audio = audio
         rebuildTextures(size: CGSize(width: width, height: height))
+        motion.reset(preset: preset)
+        lastMotionTime = 0
+        motionPrimed = false
         lastScene = preset.scene.scene
         let desc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm,
@@ -334,6 +354,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         for frame in 0..<max(frames, 1) {
             guard let cmd = queue.makeCommandBuffer() else { return [] }
             time = Float(frame) / 60
+            stepMotion(dt: 1.0 / 60.0, time: time)
             clearFeedbackIfNeeded(commandBuffer: cmd, ping: ping, pong: pong)
             encodeFrame(
                 commandBuffer: cmd,

@@ -20,7 +20,8 @@ struct SceneUniforms {
     float4 row4; // audioHigh, audioAir, onset, palCycle
     float4 row5; // palPhase, palFreq, saturation, contrast
     float4 row6; // gamma, audioColorShift, modWarp, modCamera
-    float4 row7; // modPulse, modPalette, modGlow, pad
+    float4 row7; // modPulse, modPalette, modGlow, cameraPhase
+    float4 row8; // palettePhase, crossfade, outgoingScene, pad
 };
 
 struct PostUniforms {
@@ -35,6 +36,10 @@ struct PostUniforms {
 static inline float2 uResolution(constant SceneUniforms &u) { return u.row0.xy; }
 static inline float uTime(constant SceneUniforms &u) { return u.row0.z; }
 static inline float uSceneIndex(constant SceneUniforms &u) { return u.row0.w; }
+static inline float uCameraPhase(constant SceneUniforms &u) { return u.row7.w; }
+static inline float uPalettePhase(constant SceneUniforms &u) { return u.row8.x; }
+static inline float uCrossfade(constant SceneUniforms &u) { return u.row8.y; }
+static inline float uOutgoingScene(constant SceneUniforms &u) { return u.row8.z; }
 static inline float uCameraSpeed(constant SceneUniforms &u) { return u.row1.x; }
 static inline float uWarp(constant SceneUniforms &u) { return u.row1.y; }
 static inline float uPulsate(constant SceneUniforms &u) { return u.row1.z; }
@@ -148,7 +153,7 @@ static inline float3 pal(float t, constant SceneUniforms &u) {
     float3 c = u.palC.xyz;
     float3 d = u.palD.xyz;
     float energy = (uAudioBass(u) + uAudioMid(u) + uOnset(u)) / 3.0;
-    float phase = uPalPhase(u) + uTime(u) * uPalCycle(u) + energy * uAudioColorShift(u) * uModPalette(u);
+    float phase = uPalPhase(u) + uPalettePhase(u) + energy * uAudioColorShift(u) * uModPalette(u);
     float tt = t * max(uPalFreq(u), 0.05) + phase;
     float3 col = a + b * cos(6.2831853 * (c * tt + d));
     float sat = uSaturation(u);

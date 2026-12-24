@@ -46,8 +46,8 @@ final class AudioRoutingTests: XCTestCase {
 
         let loud = BandLevels(sub: 0.2, bass: 0.2, mid: 0.2, highMid: 0.2, air: 0.2, onset: 0, rms: 1)
         let quiet = BandLevels.zero
-        XCTAssertEqual(preset.applyingAudioRoutes(loud).scene.mandelbulbPower, 4, accuracy: 0.0001)
-        XCTAssertEqual(preset.applyingAudioRoutes(quiet).scene.mandelbulbPower, 12, accuracy: 0.0001)
+        XCTAssertEqual(preset.applyingAudioRoutes(loud).scene.mandelbulbPower, 6.5, accuracy: 0.0001)
+        XCTAssertEqual(preset.applyingAudioRoutes(quiet).scene.mandelbulbPower, 8.5, accuracy: 0.0001)
 
         let loudUniforms = SceneUniforms.make(
             size: SIMD2(320, 180),
@@ -61,8 +61,13 @@ final class AudioRoutingTests: XCTestCase {
             preset: preset,
             audio: quiet
         )
-        XCTAssertEqual(loudUniforms.row2.w, 4, accuracy: 0.0001)
-        XCTAssertEqual(quietUniforms.row2.w, 12, accuracy: 0.0001)
+        XCTAssertEqual(loudUniforms.row2.w, 6.5, accuracy: 0.0001)
+        XCTAssertEqual(quietUniforms.row2.w, 8.5, accuracy: 0.0001)
+
+        preset.audioRoutes[0].minValue = 4
+        preset.audioRoutes[0].maxValue = 12
+        XCTAssertEqual(preset.applyingAudioRoutes(loud).scene.mandelbulbPower, 4, accuracy: 0.0001)
+        XCTAssertEqual(preset.applyingAudioRoutes(quiet).scene.mandelbulbPower, 12, accuracy: 0.0001)
     }
 
     func testPresetJSONWithoutAudioRoutesDecodesAsEmpty() throws {

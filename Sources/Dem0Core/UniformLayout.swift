@@ -22,8 +22,10 @@ public struct SceneUniforms {
     public var row5: SIMD4<Float>
     /// gamma, audioColorShift, modWarp, modCamera
     public var row6: SIMD4<Float>
-    /// modPulse, modPalette, modGlow, pad
+    /// modPulse, modPalette, modGlow, cameraPhase
     public var row7: SIMD4<Float>
+    /// palettePhase, crossfade, outgoingScene, pad
+    public var row8: SIMD4<Float>
 
     public init(
         palA: SIMD4<Float> = .zero,
@@ -37,7 +39,8 @@ public struct SceneUniforms {
         row4: SIMD4<Float> = .zero,
         row5: SIMD4<Float> = .zero,
         row6: SIMD4<Float> = .zero,
-        row7: SIMD4<Float> = .zero
+        row7: SIMD4<Float> = .zero,
+        row8: SIMD4<Float> = .zero
     ) {
         self.palA = palA
         self.palB = palB
@@ -51,15 +54,25 @@ public struct SceneUniforms {
         self.row5 = row5
         self.row6 = row6
         self.row7 = row7
+        self.row8 = row8
     }
 
     public static func make(
         size: SIMD2<Float>,
         time: Float,
         preset: VisualizerPreset,
-        audio: BandLevels
+        audio: BandLevels,
+        phases: MotionPhases? = nil,
+        blend: SceneBlendState? = nil,
+        applyRoutes: Bool = true
     ) -> SceneUniforms {
-        let preset = preset.applyingAudioRoutes(audio)
+        let preset = applyRoutes ? preset.applyingAudioRoutes(audio) : preset
+        let phases = phases ?? MotionPhases(
+            cameraPhase: time * (0.35 + preset.scene.cameraSpeed),
+            palettePhase: time * preset.palette.cycleSpeed,
+            elapsed: time
+        )
+        let blend = blend ?? SceneBlendState(current: preset.scene.scene)
         let p = preset.palette
         let s = preset.scene
         let m = preset.modulation
@@ -68,14 +81,15 @@ public struct SceneUniforms {
             palB: SIMD4(p.b.r, p.b.g, p.b.b, 1),
             palC: SIMD4(p.c.r, p.c.g, p.c.b, 1),
             palD: SIMD4(p.d.r, p.d.g, p.d.b, 1),
-            row0: SIMD4(size.x, size.y, time, Float(s.scene.rawValue)),
+            row0: SIMD4(size.x, size.y, time, Float(blend.current.rawValue)),
             row1: SIMD4(s.cameraSpeed, s.warpFold, s.pulsateZoom, s.glow),
             row2: SIMD4(s.foldRecursion, s.tubeRadius, s.twist, s.mandelbulbPower),
             row3: SIMD4(s.ifsMode, audio.sub, audio.bass, audio.mid),
             row4: SIMD4(audio.highMid, audio.air, audio.onset, p.cycleSpeed),
             row5: SIMD4(p.phaseOffset, p.gradientFrequency, p.saturation, p.contrast),
             row6: SIMD4(p.gamma, p.audioColorShift, m.warpFold, m.cameraSpeed),
-            row7: SIMD4(m.pulsateZoom, m.paletteCycle, m.glow, 0)
+            row7: SIMD4(m.pulsateZoom, m.paletteCycle, m.glow, phases.cameraPhase),
+            row8: SIMD4(phases.palettePhase, blend.blend, Float(blend.outgoing.rawValue), 0)
         )
     }
 }
@@ -115,9 +129,10 @@ public struct PostUniforms {
         size: SIMD2<Float>,
         time: Float,
         preset: VisualizerPreset,
-        audio: BandLevels
+        audio: BandLevels,
+        applyRoutes: Bool = true
     ) -> PostUniforms {
-        let preset = preset.applyingAudioRoutes(audio)
+        let preset = applyRoutes ? preset.applyingAudioRoutes(audio) : preset
         let g = preset.glitch
         return PostUniforms(
             row0: SIMD4(size.x, size.y, time, g.feedback),
@@ -131,13 +146,13 @@ public struct PostUniforms {
 }
 
 public enum UniformLayout {
-    public static let sceneSize = 192
+    public static let sceneSize = 208
     public static let postSize = 96
 
     public static let sceneOffsets: [(String, Int)] = [
         ("palA", 0), ("palB", 16), ("palC", 32), ("palD", 48),
         ("row0", 64), ("row1", 80), ("row2", 96), ("row3", 112),
-        ("row4", 128), ("row5", 144), ("row6", 160), ("row7", 176)
+        ("row4", 128), ("row5", 144),         ("row6", 160), ("row7", 176), ("row8", 192)
     ]
 
     public static let postOffsets: [(String, Int)] = [

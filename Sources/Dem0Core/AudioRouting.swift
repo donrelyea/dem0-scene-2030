@@ -91,6 +91,8 @@ public struct ParameterRoute: Identifiable, Equatable, Codable, Sendable {
     public var invert: Bool
     public var minValue: Float
     public var maxValue: Float
+    public var attackMs: Float
+    public var releaseMs: Float
 
     public init(
         id: UUID = UUID(),
@@ -100,7 +102,9 @@ public struct ParameterRoute: Identifiable, Equatable, Codable, Sendable {
         amount: Float = 1.0,
         invert: Bool = false,
         minValue: Float? = nil,
-        maxValue: Float? = nil
+        maxValue: Float? = nil,
+        attackMs: Float = 80,
+        releaseMs: Float = 650
     ) {
         self.id = id
         self.enabled = enabled
@@ -110,6 +114,40 @@ public struct ParameterRoute: Identifiable, Equatable, Codable, Sendable {
         self.invert = invert
         self.minValue = minValue ?? target.defaultRange.lowerBound
         self.maxValue = maxValue ?? target.defaultRange.upperBound
+        self.attackMs = attackMs
+        self.releaseMs = releaseMs
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, enabled, source, target, amount, invert, minValue, maxValue, attackMs, releaseMs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        enabled = try container.decode(Bool.self, forKey: .enabled)
+        source = try container.decode(ModulationSource.self, forKey: .source)
+        target = try container.decode(ModulationTarget.self, forKey: .target)
+        amount = try container.decode(Float.self, forKey: .amount)
+        invert = try container.decode(Bool.self, forKey: .invert)
+        minValue = try container.decode(Float.self, forKey: .minValue)
+        maxValue = try container.decode(Float.self, forKey: .maxValue)
+        attackMs = try container.decodeIfPresent(Float.self, forKey: .attackMs) ?? 80
+        releaseMs = try container.decodeIfPresent(Float.self, forKey: .releaseMs) ?? 650
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(enabled, forKey: .enabled)
+        try container.encode(source, forKey: .source)
+        try container.encode(target, forKey: .target)
+        try container.encode(amount, forKey: .amount)
+        try container.encode(invert, forKey: .invert)
+        try container.encode(minValue, forKey: .minValue)
+        try container.encode(maxValue, forKey: .maxValue)
+        try container.encode(attackMs, forKey: .attackMs)
+        try container.encode(releaseMs, forKey: .releaseMs)
     }
 
     public static func mandelbulbDBDuck() -> ParameterRoute {
@@ -119,8 +157,10 @@ public struct ParameterRoute: Identifiable, Equatable, Codable, Sendable {
             target: .mandelbulbPower,
             amount: 1.0,
             invert: true,
-            minValue: 4,
-            maxValue: 12
+            minValue: 6.5,
+            maxValue: 8.5,
+            attackMs: 80,
+            releaseMs: 650
         )
     }
 

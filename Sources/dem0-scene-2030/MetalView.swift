@@ -32,6 +32,11 @@ struct MetalViewport: NSViewRepresentable {
                 model?.fps = fps
             }
         }
+        context.coordinator.renderer?.onSceneChanged = { [weak model] scene in
+            DispatchQueue.main.async {
+                model?.preset.scene.scene = scene
+            }
+        }
         return view
     }
 

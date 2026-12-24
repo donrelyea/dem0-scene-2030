@@ -17,7 +17,7 @@ float hilbertTorusDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     int iters = 4 + int(clamp(uFold(u) * 2.0 + uAudioHigh(u) * uModWarp(u), 0.0, 2.0));
 
     float3 q = p;
-    q.xz = rot(q.xz, uTime(u) * 0.11 * (0.35 + uCameraSpeed(u)));
+    q.xz = rot(q.xz, uCameraPhase(u) * 0.11);
     q.xy = rot(q.xy, 0.15 * sin(uTime(u) * 0.4));
     trap = 1e5;
 
@@ -250,7 +250,7 @@ float ifsDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     trap = 1e5;
     float scale = 1.0;
     int mode = int(uIfsMode(u) + 0.5);
-    float rotA = uTime(u) * 0.15 * (0.5 + uCameraSpeed(u)) + uAudioMid(u) * 0.4;
+    float rotA = uCameraPhase(u) * 0.15 + uAudioMid(u) * 0.4;
     p.xy = rot(p.xy, rotA);
     p.xz = rot(p.xz, rotA * 0.7);
     int iters = 6 + int(uFold(u) * 3.0);
@@ -336,7 +336,7 @@ float apollonianDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     float scale = 1.0;
     float pulse = 1.0 + 0.08 * uAudioBass(u) * uModPulse(u) + 0.04 * sin(uTime(u));
     p *= pulse;
-    p.xy = rot(p.xy, uTime(u) * 0.05);
+    p.xy = rot(p.xy, uCameraPhase(u) * 0.05);
     int iters = 7 + int(uFold(u) * 2.0);
     for (int i = 0; i < 10; i++) {
         if (i >= iters) break;
@@ -397,7 +397,7 @@ float3 renderApollonian(float3 ro, float3 rd, constant SceneUniforms &u) {
 // MARK: - Domain-warped plasma
 
 float3 renderPlasma(float2 uv, constant SceneUniforms &u) {
-    float t = uTime(u) * (0.25 + uCameraSpeed(u) * 0.4 + uAudioBass(u) * uModCamera(u) * 0.3);
+    float t = uCameraPhase(u) * (0.55 + uAudioBass(u) * uModCamera(u) * 0.12);
     float2 p = uv * (2.4 + 0.4 * uPulsate(u) * uAudioBass(u));
     float warp = 0.6 + uWarp(u) * uModWarp(u);
     float2 q = p;
@@ -422,6 +422,238 @@ float3 renderPlasma(float2 uv, constant SceneUniforms &u) {
     return col;
 }
 
+// MARK: - Liquid Chrome Metaballs
+
+float sminChrome(float a, float b, float k) {
+    float h = clamp(0.5 + 0.5 * (b - a) / max(k, 1e-4), 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+float liquidChromeDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float fly = uCameraPhase(u);
+    float swell = 0.18 + 0.10 * uAudioBass(u) * uModPulse(u);
+    float3 c0 = float3(sin(fly * 0.7), 0.25 * sin(fly * 0.9), cos(fly * 0.55)) * (0.55 + swell);
+    float3 c1 = float3(cos(fly * 0.62 + 1.7), 0.35 * cos(fly * 0.8), sin(fly * 0.48 + 0.6)) * (0.62 + swell);
+    float3 c2 = float3(sin(fly * 0.51 + 2.4), -0.28 * sin(fly * 0.66), cos(fly * 0.73 + 1.1)) * (0.48 + 0.08 * uAudioMid(u));
+    float3 c3 = float3(-0.35 + 0.2 * sin(fly * 0.4), 0.42 * cos(fly * 0.58), 0.15 * sin(fly * 0.9));
+    float d = sdSphere(p - c0, 0.42 + 0.06 * uPulsate(u));
+    d = sminChrome(d, sdSphere(p - c1, 0.36 + 0.05 * uAudioBass(u)), 0.38);
+    d = sminChrome(d, sdSphere(p - c2, 0.30), 0.32);
+    d = sminChrome(d, sdSphere(p - c3, 0.26 + 0.04 * uOnset(u)), 0.28);
+    trap = min(min(length(p - c0), length(p - c1)), min(length(p - c2), length(p - c3)));
+    return d;
+}
+
+float3 tetraNormalChrome(float3 p, constant SceneUniforms &u) {
+    float e = 0.002;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * liquidChromeDE(p + k.xyy * e, u, dummy) +
+        k.yyx * liquidChromeDE(p + k.yyx * e, u, dummy) +
+        k.yxy * liquidChromeDE(p + k.yxy * e, u, dummy) +
+        k.xxx * liquidChromeDE(p + k.xxx * e, u, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
+}
+
+float3 renderLiquidChrome(float3 ro, float3 rd, constant SceneUniforms &u) {
+    float t = 0.0;
+    float trap = 0.0;
+    float3 p = ro;
+    bool hit = false;
+    float hitTrap = 0.0;
+    for (int i = 0; i < 56; i++) {
+        p = ro + rd * t;
+        float d = liquidChromeDE(p, u, trap);
+        if (d < 0.0015 * (1.0 + t * 0.4)) {
+            hit = true;
+            hitTrap = trap;
+            break;
+        }
+        t += clamp(d * 0.85, 0.004, 0.32);
+        if (t > 10.0) break;
+    }
+    float3 col = pal(0.05, u) * 0.05;
+    if (hit) {
+        float3 n = tetraNormalChrome(p, u);
+        float3 refl = rd - 2.0 * dot(rd, n) * n;
+        float fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 2.2);
+        float env = 0.5 + 0.5 * sin(refl.x * 3.0 + refl.y * 2.0 + uCameraPhase(u) * 0.4);
+        float shimmer = 0.5 + 0.5 * sin(18.0 * env + uAudioAir(u) * 6.0 + uAudioHigh(u) * 3.0);
+        float ndl = clamp(dot(n, safeNormalize(float3(0.4, 0.7, -0.3), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        col = pal(hitTrap * 0.4 + env, u) * (0.12 + 0.55 * ndl);
+        col += pal(0.7 + shimmer * 0.2, u) * (0.35 + 0.65 * fres) * (0.55 + 0.45 * shimmer);
+        col += pal(0.9, u) * uGlow(u) * uModGlow(u) * 0.25;
+    }
+    return col;
+}
+
+// MARK: - Infinite Fractal Tunnel
+
+float3 renderFractalTunnel(float2 uv, constant SceneUniforms &u) {
+    float fly = uCameraPhase(u);
+    float2 p = uv;
+    float r = max(length(p), 1e-4);
+    float a = atan2(p.y, p.x);
+    float z = fly * 1.35 + 0.35 / r;
+    float ribs = 0.5 + 0.5 * sin(z * 6.0 + uWarp(u) * 2.0);
+    float folds = abs(sin(a * (4.0 + floor(uFold(u) * 4.0)) + z * 0.35 + uTwist(u)));
+    float wall = mix(ribs, folds, 0.45 + 0.2 * uWarp(u));
+    float ringPos = fract(z * 0.35 - fly * 0.2);
+    float pulse = exp(-18.0 * abs(ringPos - 0.5)) * (0.35 + uAudioBass(u) + uOnset(u));
+    float vign = smoothstep(0.02, 0.55, r);
+    float3 col = pal(wall * 0.7 + z * 0.04, u) * (0.18 + 0.82 * wall) * vign;
+    col += pal(0.15 + ringPos, u) * pulse * (0.8 + uGlow(u));
+    col += pal(0.8, u) * uAudioHigh(u) * 0.08;
+    return col;
+}
+
+// MARK: - Menger Sponge Cathedral
+
+float mengerDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float fly = uCameraPhase(u);
+    p.xy = rot(p.xy, 0.15 * sin(fly * 0.2));
+    p = abs(p);
+    float scale = 1.0;
+    trap = 1e5;
+    int iters = 3 + int(clamp(uFold(u) * 2.0, 0.0, 2.0));
+    for (int i = 0; i < 5; i++) {
+        if (i >= iters) break;
+        p = abs(p);
+        if (p.x < p.y) p.xy = p.yx;
+        if (p.x < p.z) p.xz = p.zx;
+        if (p.y < p.z) p.yz = p.zy;
+        p = p * 3.0 - float3(2.0, 2.0, 0.0);
+        if (p.z < -1.0) p.z += 2.0;
+        scale *= 3.0;
+        trap = min(trap, length(p) / scale);
+    }
+    float3 q = abs(p) - float3(1.0);
+    float d = (length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)) / scale;
+    return d;
+}
+
+float3 tetraNormalMenger(float3 p, constant SceneUniforms &u) {
+    float e = 0.0018;
+    float2 k = float2(1.0, -1.0);
+    float dummy;
+    float3 n =
+        k.xyy * mengerDE(p + k.xyy * e, u, dummy) +
+        k.yyx * mengerDE(p + k.yyx * e, u, dummy) +
+        k.yxy * mengerDE(p + k.yxy * e, u, dummy) +
+        k.xxx * mengerDE(p + k.xxx * e, u, dummy);
+    return safeNormalize(n, float3(0.0, 1.0, 0.0));
+}
+
+float3 renderMenger(float3 ro, float3 rd, constant SceneUniforms &u) {
+    float t = 0.02;
+    float trap = 0.0;
+    float glowAcc = 0.0;
+    float3 p = ro;
+    bool hit = false;
+    float hitTrap = 0.0;
+    for (int i = 0; i < 56; i++) {
+        p = ro + rd * t;
+        float d = mengerDE(p, u, trap);
+        glowAcc += exp(-10.0 * abs(d)) * (0.012 + 0.02 * uAudioMid(u) + 0.015 * uAudioHigh(u));
+        if (d < 0.0015 * (1.0 + t * 0.4)) {
+            hit = true;
+            hitTrap = trap;
+            break;
+        }
+        t += clamp(d * 0.8, 0.005, 0.28);
+        if (t > 12.0) break;
+    }
+    float3 col = pal(0.08, u) * 0.05;
+    if (hit) {
+        float3 n = tetraNormalMenger(p, u);
+        float ndl = clamp(dot(n, safeNormalize(float3(0.2, 0.85, 0.25), float3(0.0, 1.0, 0.0))), 0.0, 1.0);
+        float beam = pow(clamp(dot(n, safeNormalize(float3(0.0, 1.0, 0.2), float3(0.0, 1.0, 0.0))), 0.0, 1.0), 3.0);
+        col = pal(hitTrap * 0.6, u) * (0.18 + 0.82 * ndl);
+        col += pal(0.55, u) * beam * (0.25 + uAudioMid(u) + 0.4 * uAudioHigh(u)) * (0.5 + uGlow(u));
+    }
+    col += pal(0.3, u) * glowAcc * (0.7 + uGlow(u));
+    return col;
+}
+
+// MARK: - Truchet Rotozoom Lattice
+
+float truchetCell(float2 p, float seed) {
+    float2 g = floor(p);
+    float2 f = fract(p) - 0.5;
+    float h = hash21(g + seed);
+    if (h > 0.5) f.x = -f.x;
+    float d1 = abs(length(f - float2(-0.5, -0.5)) - 0.5);
+    float d2 = abs(length(f - float2(0.5, 0.5)) - 0.5);
+    return min(d1, d2);
+}
+
+float3 renderTruchet(float2 uv, constant SceneUniforms &u) {
+    float fly = uCameraPhase(u);
+    float ang = fly * 0.35 + uTwist(u) * 0.8;
+    float zoom = 1.6 + 0.35 * sin(fly * 0.4) + 0.2 * uPulsate(u) * uAudioBass(u);
+    float2 p = rot(uv, ang) * zoom;
+    float3 col = float3(0.0);
+    for (int layer = 0; layer < 3; layer++) {
+        float depth = 1.0 + float(layer) * 0.55;
+        float2 q = p * depth + float2(fly * 0.15, -fly * 0.11) * float(layer + 1);
+        float d = truchetCell(q, float(layer) * 3.1);
+        float line = smoothstep(0.08, 0.02, d);
+        float tile = hash21(floor(q) + float(layer));
+        float3 layerCol = pal(tile + float(layer) * 0.17 + uPalettePhase(u) * 0.05, u);
+        col += layerCol * line * (0.55 / depth);
+        col += layerCol * 0.04 * (1.0 - float(layer) * 0.2);
+    }
+    col += pal(0.7, u) * uOnset(u) * 0.12;
+    return col;
+}
+
+float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
+    float fly = uCameraPhase(u);
+    if (scene == 5) return renderPlasma(uv, u);
+    if (scene == 7) return renderFractalTunnel(uv, u);
+    if (scene == 9) return renderTruchet(uv, u);
+
+    float3 ro;
+    float3 ta;
+    if (scene == 0) {
+        float ang = fly * 0.42;
+        float ring = 1.18 + 0.06 * sin(fly * 0.3);
+        ro = float3(cos(ang) * ring, 0.16 * sin(fly * 0.55), sin(ang) * ring);
+        ta = float3(cos(ang + 0.55) * ring, 0.04 * cos(fly * 0.4), sin(ang + 0.55) * ring);
+    } else if (scene == 1) {
+        float ang = fly * 0.22;
+        ro = float3(sin(ang) * 2.15, 0.35 + 0.18 * sin(fly * 0.31), cos(ang) * 2.15);
+        ta = float3(0.0, 0.15, 0.0);
+    } else if (scene == 2) {
+        float drift = 0.15 * uAudioMid(u);
+        ro = float3(sin(fly * 0.2) * (2.2 + drift), cos(fly * 0.17) * 0.6, cos(fly * 0.2) * (2.2 + drift));
+        ta = float3(0.0);
+    } else if (scene == 3) {
+        ro = float3(sin(fly * 0.18) * 0.4, cos(fly * 0.14) * 0.3, -2.6 + sin(fly * 0.1) * 0.3);
+        ta = float3(0.0);
+    } else if (scene == 6) {
+        float ang = fly * 0.28;
+        ro = float3(sin(ang) * 2.4, 0.35 * sin(fly * 0.33), cos(ang) * 2.4);
+        ta = float3(0.0);
+    } else if (scene == 8) {
+        ro = float3(0.15 * sin(fly * 0.12), 0.2, -2.4 + 0.15 * sin(fly * 0.08));
+        ta = float3(0.0, 0.1, 0.6);
+    } else {
+        ro = float3(sin(fly * 0.12) * 0.5, cos(fly * 0.1) * 0.4, -2.8 + 0.2 * sin(fly * 0.07));
+        ta = float3(0.0, 0.0, 0.4);
+    }
+    float zoom = 1.35 - 0.25 * uPulsate(u) * uModPulse(u) * uAudioBass(u);
+    float3 rd = cameraRay(uv, ro, ta, zoom);
+    if (scene == 0) return renderHilbert(ro, rd, u);
+    if (scene == 1) return renderLSystem(ro, rd, u);
+    if (scene == 2) return renderMandelbulb(ro, rd, u);
+    if (scene == 3) return renderIFS(ro, rd, u);
+    if (scene == 6) return renderLiquidChrome(ro, rd, u);
+    if (scene == 8) return renderMenger(ro, rd, u);
+    return renderApollonian(ro, rd, u);
+}
+
 fragment float4 sceneFragment(
     VertexOut in [[stage_in]],
     constant SceneUniforms &u [[buffer(0)]]
@@ -429,44 +661,13 @@ fragment float4 sceneFragment(
     float2 res = max(uResolution(u), float2(1.0));
     float2 uv = (in.uv * res - 0.5 * res) / res.y;
     int scene = int(uSceneIndex(u) + 0.5);
-    float speed = uCameraSpeed(u) * (1.0 + uModCamera(u) * (uAudioBass(u) * 0.8 + uOnset(u) * 0.5));
-    float fly = uTime(u) * (0.35 + speed);
-
-    float3 col = float3(0.0);
-    if (scene == 5) {
-        col = renderPlasma(uv, u);
-    } else {
-        float3 ro;
-        float3 ta;
-        if (scene == 0) {
-            float ang = fly * 0.42;
-            float ring = 1.18 + 0.06 * sin(fly * 0.3);
-            ro = float3(cos(ang) * ring, 0.16 * sin(fly * 0.55), sin(ang) * ring);
-            ta = float3(cos(ang + 0.55) * ring, 0.04 * cos(fly * 0.4), sin(ang + 0.55) * ring);
-        } else if (scene == 1) {
-            float ang = fly * 0.22;
-            ro = float3(sin(ang) * 2.15, 0.35 + 0.18 * sin(fly * 0.31), cos(ang) * 2.15);
-            ta = float3(0.0, 0.15, 0.0);
-        } else if (scene == 2) {
-            float drift = 0.15 * uAudioMid(u);
-            ro = float3(sin(fly * 0.2) * (2.2 + drift), cos(fly * 0.17) * 0.6, cos(fly * 0.2) * (2.2 + drift));
-            ta = float3(0.0);
-        } else if (scene == 3) {
-            ro = float3(sin(fly * 0.18) * 0.4, cos(fly * 0.14) * 0.3, -2.6 + sin(fly * 0.1) * 0.3);
-            ta = float3(0.0);
-        } else {
-            ro = float3(sin(fly * 0.12) * 0.5, cos(fly * 0.1) * 0.4, -2.8 + 0.2 * sin(fly * 0.07));
-            ta = float3(0.0, 0.0, 0.4);
-        }
-        float zoom = 1.35 - 0.25 * uPulsate(u) * uModPulse(u) * uAudioBass(u);
-        float3 rd = cameraRay(uv, ro, ta, zoom);
-        if (scene == 0) col = renderHilbert(ro, rd, u);
-        else if (scene == 1) col = renderLSystem(ro, rd, u);
-        else if (scene == 2) col = renderMandelbulb(ro, rd, u);
-        else if (scene == 3) col = renderIFS(ro, rd, u);
-        else col = renderApollonian(ro, rd, u);
+    float3 col = renderSceneColor(scene, uv, u);
+    float blend = clamp(uCrossfade(u), 0.0, 1.0);
+    int outgoing = int(uOutgoingScene(u) + 0.5);
+    if (blend < 0.999 && outgoing != scene) {
+        float3 prev = renderSceneColor(outgoing, uv, u);
+        col = mix(prev, col, blend);
     }
-
     col = sanitizeRGB(col);
     col = clamp(col, 0.0, 8.0);
     return float4(col, 1.0);

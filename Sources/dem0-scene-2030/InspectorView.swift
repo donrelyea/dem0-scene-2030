@@ -60,6 +60,20 @@ struct InspectorView: View {
             DarkSlider(title: "Mandelbulb Power", value: $model.preset.scene.mandelbulbPower, range: 4...12, digits: 1)
             DarkSlider(title: "IFS Mode 0-2", value: $model.preset.scene.ifsMode, range: 0...2, digits: 0)
 
+            SectionLabel(text: "Scene Sequencer")
+            DarkSlider(title: "Crossfade", value: $model.preset.sequencer.crossfadeSeconds, range: 0.5...4, digits: 1)
+            Toggle("Auto-Cycle", isOn: $model.preset.sequencer.autoCycle)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(Theme.text)
+            DarkSlider(title: "Cycle Interval", value: $model.preset.sequencer.intervalSeconds, range: 8...60, digits: 0)
+            ForEach(SceneKind.allCases) { scene in
+                Toggle(scene.title, isOn: sceneListBinding(scene))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(Theme.muted)
+            }
+
             SectionLabel(text: "Framing")
             Picker("Aspect", selection: $model.preset.aspect) {
                 ForEach(ExportAspect.allCases) { aspect in
@@ -149,6 +163,7 @@ struct InspectorView: View {
             DarkSlider(title: "Glitch Trigger", value: $model.preset.modulation.glitchTrigger)
             DarkSlider(title: "Sensitivity", value: $model.preset.modulation.sensitivity, range: 0.2...2.5)
             DarkSlider(title: "Smoothing", value: $model.preset.modulation.smoothing)
+            DarkSlider(title: "Master Motion Damping", value: $model.preset.motionDamping, range: 0...1)
             SectionLabel(text: "Parameter Modulation Matrix")
             HStack {
                 Button("+ Add Route") {
@@ -209,6 +224,8 @@ struct InspectorView: View {
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(Theme.text)
             DarkSlider(title: "Amount", value: route.amount)
+            DarkSlider(title: "Attack ms", value: route.attackMs, range: 10...400, digits: 0)
+            DarkSlider(title: "Release ms", value: route.releaseMs, range: 50...2000, digits: 0)
             DarkSlider(
                 title: "Min",
                 value: route.minValue,
@@ -321,6 +338,21 @@ struct InspectorView: View {
                 .foregroundColor(Theme.cyan)
             }
         }
+    }
+
+    private func sceneListBinding(_ scene: SceneKind) -> Binding<Bool> {
+        Binding(
+            get: { model.preset.sequencer.sceneList.contains(scene) },
+            set: { enabled in
+                var list = model.preset.sequencer.sceneList
+                if enabled {
+                    if !list.contains(scene) { list.append(scene) }
+                } else {
+                    list.removeAll { $0 == scene }
+                }
+                model.preset.sequencer.sceneList = list.isEmpty ? [scene] : list
+            }
+        )
     }
 
     private func rgbGroup(

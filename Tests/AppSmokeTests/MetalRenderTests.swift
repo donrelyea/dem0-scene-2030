@@ -27,6 +27,15 @@ final class MetalRenderTests: XCTestCase {
         XCTAssertGreaterThan(cyber.r, 0.08, "Cyber Cyan/Magenta lost the red channel")
         XCTAssertGreaterThan(cyber.b, 0.08, "Cyber Cyan/Magenta lost the blue channel")
         XCTAssertFalse(cyber.r < 0.02 && cyber.b < 0.02 && cyber.g > 0.2, "Cyber Cyan/Magenta collapsed to monochrome green")
+
+        for scene in [SceneKind.liquidChrome, .fractalTunnel, .mengerCathedral, .truchetRotozoom] {
+            let means = render(renderer, palette: .amigaNeon, frames: 3, scene: scene)
+            XCTAssertGreaterThan(means.r + means.g + means.b, 0.04, "\(scene.title) rendered a blank frame")
+            XCTAssertGreaterThan(max(means.r, means.g, means.b), 0.03, "\(scene.title) lost visible color")
+            XCTAssertTrue(means.r.isFinite && means.g.isFinite && means.b.isFinite, "\(scene.title) produced NaN")
+            let chroma = abs(means.r - means.g) + abs(means.g - means.b) + abs(means.b - means.r)
+            XCTAssertGreaterThan(chroma, 0.01, "\(scene.title) collapsed toward monochrome")
+        }
     }
 
     private struct Means {
@@ -35,11 +44,11 @@ final class MetalRenderTests: XCTestCase {
         var b: Float
     }
 
-    private func render(_ renderer: MetalRenderer, palette: PalettePreset, frames: Int) -> Means {
+    private func render(_ renderer: MetalRenderer, palette: PalettePreset, frames: Int, scene: SceneKind = .plasma) -> Means {
         var preset = VisualizerPreset.default
         preset.palette = palette.palette
         preset.palettePreset = palette
-        preset.scene.scene = .plasma
+        preset.scene.scene = scene
         preset.glitch.feedback = 0.28
         let width = 64
         let height = 36

@@ -7,6 +7,10 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
     case kaleidoscopeIFS
     case apollonian
     case plasma
+    case liquidChrome
+    case fractalTunnel
+    case mengerCathedral
+    case truchetRotozoom
 
     public var id: Int { rawValue }
 
@@ -18,6 +22,10 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
         case .kaleidoscopeIFS: return "Kaleidoscopic IFS Cathedral"
         case .apollonian: return "Apollonian / Kleinian Lattice"
         case .plasma: return "Domain-Warped 90s Plasma"
+        case .liquidChrome: return "Liquid Chrome Metaballs"
+        case .fractalTunnel: return "Infinite 90s Fractal Tunnel"
+        case .mengerCathedral: return "Menger Sponge Cathedral"
+        case .truchetRotozoom: return "Truchet Rotozoom Lattice"
         }
     }
 
@@ -29,6 +37,10 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
         case .kaleidoscopeIFS: return "IFS"
         case .apollonian: return "APOLLONIAN"
         case .plasma: return "PLASMA"
+        case .liquidChrome: return "CHROME"
+        case .fractalTunnel: return "TUNNEL"
+        case .mengerCathedral: return "MENGER"
+        case .truchetRotozoom: return "TRUCHET"
         }
     }
 }
@@ -162,6 +174,8 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
     public var glitch: GlitchParameters
     public var aspect: ExportAspect
     public var audioRoutes: [ParameterRoute]
+    public var motionDamping: Float
+    public var sequencer: SceneSequencerSettings
 
     public init(
         name: String = "Default",
@@ -171,7 +185,9 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
         modulation: ModulationRouting = ModulationRouting(),
         glitch: GlitchParameters = GlitchParameters(),
         aspect: ExportAspect = .widescreen,
-        audioRoutes: [ParameterRoute] = []
+        audioRoutes: [ParameterRoute] = [],
+        motionDamping: Float = 0.55,
+        sequencer: SceneSequencerSettings = SceneSequencerSettings()
     ) {
         self.name = name
         self.scene = scene
@@ -181,10 +197,13 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
         self.glitch = glitch
         self.aspect = aspect
         self.audioRoutes = audioRoutes
+        self.motionDamping = motionDamping
+        self.sequencer = sequencer
     }
 
     enum CodingKeys: String, CodingKey {
         case name, scene, palette, palettePreset, modulation, glitch, aspect, audioRoutes
+        case motionDamping, sequencer
     }
 
     public init(from decoder: Decoder) throws {
@@ -197,6 +216,8 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
         glitch = try container.decode(GlitchParameters.self, forKey: .glitch)
         aspect = try container.decode(ExportAspect.self, forKey: .aspect)
         audioRoutes = try container.decodeIfPresent([ParameterRoute].self, forKey: .audioRoutes) ?? []
+        motionDamping = try container.decodeIfPresent(Float.self, forKey: .motionDamping) ?? 0.55
+        sequencer = try container.decodeIfPresent(SceneSequencerSettings.self, forKey: .sequencer) ?? SceneSequencerSettings()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -209,6 +230,8 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
         try container.encode(glitch, forKey: .glitch)
         try container.encode(aspect, forKey: .aspect)
         try container.encode(audioRoutes, forKey: .audioRoutes)
+        try container.encode(motionDamping, forKey: .motionDamping)
+        try container.encode(sequencer, forKey: .sequencer)
     }
 
     public func applyingAudioRoutes(_ levels: BandLevels) -> VisualizerPreset {
@@ -248,8 +271,8 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
         return next
     }
 
-    public func modulatedValue(for target: ModulationTarget, levels: BandLevels) -> Float {
-        let applied = applyingAudioRoutes(levels)
+    public func modulatedValue(for target: ModulationTarget, levels: BandLevels, applyRoutes: Bool = true) -> Float {
+        let applied = applyRoutes ? applyingAudioRoutes(levels) : self
         switch target {
         case .mandelbulbPower: return applied.scene.mandelbulbPower
         case .cameraSpeed: return applied.scene.cameraSpeed

@@ -190,6 +190,7 @@ final class VideoExporter: ObservableObject {
         guard let renderer = MetalRenderer() else {
             throw NSError(domain: "dem0", code: 24, userInfo: [NSLocalizedDescriptionKey: "Metal renderer unavailable"])
         }
+        renderer.preset = preset
         renderer.beginOffscreenExport()
 
         let fps = settings.frameRate.rawValue
