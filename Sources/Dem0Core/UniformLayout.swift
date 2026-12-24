@@ -28,6 +28,8 @@ public struct SceneUniforms {
     public var row8: SIMD4<Float>
     /// drumPulse, waveAge0, waveAge1, waveAge2
     public var row9: SIMD4<Float>
+    /// ferrofluidSpikePulse, ferrofluidCorePulse, pad, pad
+    public var row10: SIMD4<Float>
 
     public init(
         palA: SIMD4<Float> = .zero,
@@ -43,7 +45,8 @@ public struct SceneUniforms {
         row6: SIMD4<Float> = .zero,
         row7: SIMD4<Float> = .zero,
         row8: SIMD4<Float> = .zero,
-        row9: SIMD4<Float> = .zero
+        row9: SIMD4<Float> = .zero,
+        row10: SIMD4<Float> = .zero
     ) {
         self.palA = palA
         self.palB = palB
@@ -59,6 +62,7 @@ public struct SceneUniforms {
         self.row7 = row7
         self.row8 = row8
         self.row9 = row9
+        self.row10 = row10
     }
 
     public static func make(
@@ -96,7 +100,8 @@ public struct SceneUniforms {
             row6: SIMD4(p.gamma, p.audioColorShift, m.warpFold, m.cameraSpeed),
             row7: SIMD4(m.pulsateZoom, m.paletteCycle, m.glow, phases.cameraPhase),
             row8: SIMD4(phases.palettePhase, blend.blend, Float(blend.outgoing.rawValue), 0),
-            row9: SIMD4(drums.pulse, drums.waveAge0, drums.waveAge1, drums.waveAge2)
+            row9: SIMD4(drums.pulse, drums.waveAge0, drums.waveAge1, drums.waveAge2),
+            row10: SIMD4(s.ferrofluidSpikePulse, s.ferrofluidCorePulse, 0, 0)
         )
     }
 }
@@ -153,13 +158,13 @@ public struct PostUniforms {
 }
 
 public enum UniformLayout {
-    public static let sceneSize = 224
+    public static let sceneSize = 240
     public static let postSize = 96
 
     public static let sceneOffsets: [(String, Int)] = [
         ("palA", 0), ("palB", 16), ("palC", 32), ("palD", 48),
         ("row0", 64), ("row1", 80), ("row2", 96), ("row3", 112),
-        ("row4", 128), ("row5", 144),         ("row6", 160), ("row7", 176), ("row8", 192), ("row9", 208)
+        ("row4", 128), ("row5", 144),         ("row6", 160), ("row7", 176), ("row8", 192), ("row9", 208), ("row10", 224)
     ]
 
     public static let postOffsets: [(String, Int)] = [

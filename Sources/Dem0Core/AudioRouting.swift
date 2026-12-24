@@ -78,6 +78,8 @@ public enum ModulationTarget: String, CaseIterable, Codable, Sendable, Identifia
     case chromatic
     case vhsTear
     case blockDisplace
+    case ferrofluidSpikes
+    case ferrofluidCore
 
     public var id: String { rawValue }
 
@@ -97,6 +99,8 @@ public enum ModulationTarget: String, CaseIterable, Codable, Sendable, Identifia
         case .chromatic: return "Chromatic Aberration"
         case .vhsTear: return "VHS Tear"
         case .blockDisplace: return "Block Displace"
+        case .ferrofluidSpikes: return "Ferrofluid Spikes"
+        case .ferrofluidCore: return "Ferrofluid Core"
         }
     }
 

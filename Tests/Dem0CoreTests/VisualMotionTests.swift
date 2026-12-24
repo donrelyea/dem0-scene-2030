@@ -84,4 +84,39 @@ final class VisualMotionTests: XCTestCase {
         }
         XCTAssertEqual(engine.blend.current, .liquidChrome)
     }
+
+    func testCrossfadeFirstFrameStaysOnOutgoingSceneAndProgressIsMonotonic() {
+        let engine = VisualMotionEngine()
+        var preset = VisualizerPreset.default
+        preset.scene.scene = .plasma
+        preset.sequencer.crossfadeSeconds = 1.0
+        preset.sequencer.autoCycle = false
+        engine.reset(preset: preset)
+
+        preset.scene.scene = .mandelbulb
+        engine.step(dt: 1.0 / 60.0, preset: preset, audio: .zero)
+        XCTAssertEqual(engine.blend.outgoing, .plasma)
+        XCTAssertEqual(engine.blend.current, .mandelbulb)
+        XCTAssertEqual(engine.blend.blend, 0, accuracy: 0.0001)
+
+        // A stale host preset still naming the outgoing scene must not reverse the fade.
+        preset.scene.scene = .plasma
+        engine.step(dt: 1.0 / 60.0, preset: preset, audio: .zero)
+        XCTAssertEqual(engine.blend.outgoing, .plasma)
+        XCTAssertEqual(engine.blend.current, .mandelbulb)
+        XCTAssertGreaterThan(engine.blend.blend, 0)
+
+        var previous = engine.blend.blend
+        preset.scene.scene = .mandelbulb
+        for _ in 0..<70 {
+            engine.step(dt: 1.0 / 60.0, preset: preset, audio: .zero)
+            if engine.blend.isTransitioning {
+                XCTAssertGreaterThanOrEqual(engine.blend.blend, previous - 0.0001)
+                previous = engine.blend.blend
+            }
+        }
+        XCTAssertFalse(engine.blend.isTransitioning)
+        XCTAssertEqual(engine.blend.current, .mandelbulb)
+        XCTAssertEqual(engine.blend.blend, 1, accuracy: 0.001)
+    }
 }

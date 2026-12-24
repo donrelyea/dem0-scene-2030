@@ -59,6 +59,14 @@ struct InspectorView: View {
             DarkSlider(title: "Twist", value: $model.preset.scene.twist)
             DarkSlider(title: "Mandelbulb Power", value: $model.preset.scene.mandelbulbPower, range: 4...12, digits: 1)
             DarkSlider(title: "IFS Mode 0-2", value: $model.preset.scene.ifsMode, range: 0...2, digits: 0)
+            DarkSlider(title: "Ferrofluid Spikes", value: $model.preset.scene.ferrofluidSpikePulse)
+            DarkSlider(title: "Ferrofluid Core", value: $model.preset.scene.ferrofluidCorePulse)
+            if !VisualizerPreset.recommendedGroove(for: model.preset.scene.scene).isEmpty {
+                Button("Recommended Audio Groove") {
+                    model.applyRecommendedGroove()
+                }
+                .buttonStyle(ChromeButtonStyle())
+            }
 
             SectionLabel(text: "Scene Sequencer")
             DarkSlider(title: "Crossfade", value: $model.preset.sequencer.crossfadeSeconds, range: 0.5...4, digits: 1)

@@ -199,6 +199,8 @@ public struct RouteSmoother: Sendable {
         case .chromatic: next.glitch.chromatic = value
         case .vhsTear: next.glitch.vhsTear = value
         case .blockDisplace: next.glitch.blockDisplace = value
+        case .ferrofluidSpikes: next.scene.ferrofluidSpikePulse = value
+        case .ferrofluidCore: next.scene.ferrofluidCorePulse = value
         }
         return next
     }
@@ -277,6 +279,7 @@ public final class VisualMotionEngine: @unchecked Sendable {
     private var holdTime: Float = 0
     private var transitionTime: Float = 0
     private var lastRequestedScene: SceneKind
+    private var transitionStartedThisStep = false
 
     public init(preset: VisualizerPreset = .default) {
         appliedPreset = preset
@@ -304,19 +307,29 @@ public final class VisualMotionEngine: @unchecked Sendable {
         routedAudio.drumPulse = drums.pulse
         appliedPreset = smoother.apply(preset: preset, levels: routedAudio, dt: dt)
 
+        transitionStartedThisStep = false
         if preset.scene.scene != lastRequestedScene {
-            beginTransition(to: preset.scene.scene, duration: preset.sequencer.crossfadeSeconds)
-            lastRequestedScene = preset.scene.scene
-            holdTime = 0
+            // A host preset can lag one frame behind auto-cycle and still report the outgoing scene.
+            // Restarting the transition toward that stale scene flashes the destination, then hides it.
+            let staleOutgoing = blend.isTransitioning && preset.scene.scene == blend.outgoing
+            if !staleOutgoing {
+                beginTransition(to: preset.scene.scene, duration: preset.sequencer.crossfadeSeconds)
+                lastRequestedScene = preset.scene.scene
+                holdTime = 0
+            }
         }
 
         if blend.isTransitioning {
-            transitionTime += dt
-            let duration = max(preset.sequencer.crossfadeSeconds, 0.5)
-            blend.blend = clamp01(transitionTime / duration)
-            if blend.blend >= 0.999 {
-                blend = SceneBlendState(current: blend.current)
-                transitionTime = 0
+            if transitionStartedThisStep {
+                blend.blend = 0
+            } else {
+                transitionTime += dt
+                let duration = max(preset.sequencer.crossfadeSeconds, 0.5)
+                blend.blend = clamp01(transitionTime / duration)
+                if blend.blend >= 0.999 {
+                    blend = SceneBlendState(current: blend.current)
+                    transitionTime = 0
+                }
             }
         } else if preset.sequencer.autoCycle {
             holdTime += dt
@@ -348,6 +361,7 @@ public final class VisualMotionEngine: @unchecked Sendable {
         blend.current = scene
         blend.blend = 0
         transitionTime = 0
+        transitionStartedThisStep = true
         _ = duration
     }
 

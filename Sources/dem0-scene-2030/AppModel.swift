@@ -53,6 +53,17 @@ final class AppModel: ObservableObject {
         objectWillChange.send()
     }
 
+    func applyRecommendedGroove() {
+        let routes = VisualizerPreset.recommendedGroove(for: preset.scene.scene)
+        guard !routes.isEmpty else { return }
+        var next = preset
+        next.audioRoutes.removeAll { route in
+            routes.contains { $0.target == route.target && $0.source == route.source }
+        }
+        next.audioRoutes.append(contentsOf: routes)
+        preset = next
+    }
+
     func applyPalettePreset(_ preset: PalettePreset) {
         var next = self.preset
         next.palette = preset.palette

@@ -91,6 +91,48 @@ final class MetalRenderTests: XCTestCase {
         XCTAssertLessThan(delta, Float(0.55), "A drum hit flooded or collapsed the ferrofluid frame")
     }
 
+    func testCrossfadeFirstFrameMatchesOutgoingScene() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else {
+            throw XCTSkip("Metal device unavailable")
+        }
+        guard let renderer = MetalRenderer() else {
+            throw XCTSkip("Metal renderer unavailable")
+        }
+
+        var fromPreset = VisualizerPreset.default
+        fromPreset.scene.scene = .plasma
+        fromPreset.glitch.feedback = 0
+        fromPreset.sequencer.crossfadeSeconds = 1.0
+        var toPreset = fromPreset
+        toPreset.scene.scene = .mandelbulb
+
+        let audio = BandLevels(sub: 0.3, bass: 0.35, mid: 0.3, highMid: 0.2, air: 0.15, onset: 0.05, rms: 0.3)
+        let width = 64
+        let height = 36
+        let fromPixels = renderer.renderBGRAFrames(width: width, height: height, frames: 7, preset: fromPreset, audio: audio)
+        let toPixels = renderer.renderBGRAFrames(width: width, height: height, frames: 7, preset: toPreset, audio: audio)
+
+        let fadePixels = renderer.renderBGRAFrames(
+            width: width,
+            height: height,
+            frames: 7,
+            preset: fromPreset,
+            presetForFrame: { frame in
+                frame >= 6 ? toPreset : fromPreset
+            },
+            audioForFrame: { _ in audio }
+        )
+
+        XCTAssertEqual(renderer.sceneBlend.outgoing, .plasma)
+        XCTAssertEqual(renderer.sceneBlend.current, .mandelbulb)
+        XCTAssertEqual(renderer.sceneBlend.blend, 0, accuracy: 0.0001)
+
+        let fromDelta = meanAbsDelta(fadePixels, fromPixels)
+        let toDelta = meanAbsDelta(fadePixels, toPixels)
+        XCTAssertLessThan(fromDelta, toDelta, "First crossfade frame flashed the destination scene")
+        XCTAssertLessThan(fromDelta, Float(0.08), "First crossfade frame drifted away from the outgoing scene")
+    }
+
     func testCaptureAllSceneSnapshots() throws {
         guard let directory = ProcessInfo.processInfo.environment["DEM0_SNAPSHOT_DIR"], !directory.isEmpty else {
             return
@@ -266,6 +308,16 @@ final class MetalRenderTests: XCTestCase {
         )
         XCTAssertEqual(pixels.count, width * height * 4)
         return pixels
+    }
+
+    private func meanAbsDelta(_ a: [UInt8], _ b: [UInt8]) -> Float {
+        let count = min(a.count, b.count)
+        guard count > 0 else { return 1 }
+        var sum: Float = 0
+        for i in 0..<count {
+            sum += abs(Float(a[i]) - Float(b[i])) / Float(255)
+        }
+        return sum / Float(count)
     }
 
     private func means(from pixels: [UInt8]) -> Means {

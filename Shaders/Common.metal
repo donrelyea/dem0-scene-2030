@@ -23,6 +23,7 @@ struct SceneUniforms {
     float4 row7; // modPulse, modPalette, modGlow, cameraPhase
     float4 row8; // palettePhase, crossfade, outgoingScene, pad
     float4 row9; // drumPulse, waveAge0, waveAge1, waveAge2
+    float4 row10; // ferrofluidSpikePulse, ferrofluidCorePulse, pad, pad
 };
 
 struct PostUniforms {
@@ -88,6 +89,14 @@ static inline float uModCamera(constant SceneUniforms &u) { return u.row6.w; }
 static inline float uModPulse(constant SceneUniforms &u) { return u.row7.x; }
 static inline float uModPalette(constant SceneUniforms &u) { return u.row7.y; }
 static inline float uModGlow(constant SceneUniforms &u) { return u.row7.z; }
+static inline float uFerroSpikes(constant SceneUniforms &u) {
+    float v = u.row10.x;
+    return isfinite(v) ? clamp(v, 0.0, 1.0) : 0.55;
+}
+static inline float uFerroCore(constant SceneUniforms &u) {
+    float v = u.row10.y;
+    return isfinite(v) ? clamp(v, 0.0, 1.0) : 0.50;
+}
 
 static inline float2 pResolution(constant PostUniforms &u) { return u.row0.xy; }
 static inline float pTime(constant PostUniforms &u) { return u.row0.z; }

@@ -83,6 +83,8 @@ public struct SceneParameters: Equatable, Codable, Sendable {
     public var twist: Float
     public var mandelbulbPower: Float
     public var ifsMode: Float
+    public var ferrofluidSpikePulse: Float
+    public var ferrofluidCorePulse: Float
 
     public init(
         scene: SceneKind = .hilbertTorus,
@@ -94,7 +96,9 @@ public struct SceneParameters: Equatable, Codable, Sendable {
         tubeRadius: Float = 0.45,
         twist: Float = 0.50,
         mandelbulbPower: Float = 8,
-        ifsMode: Float = 1
+        ifsMode: Float = 1,
+        ferrofluidSpikePulse: Float = 0.55,
+        ferrofluidCorePulse: Float = 0.50
     ) {
         self.scene = scene
         self.cameraSpeed = cameraSpeed
@@ -106,6 +110,46 @@ public struct SceneParameters: Equatable, Codable, Sendable {
         self.twist = twist
         self.mandelbulbPower = mandelbulbPower
         self.ifsMode = ifsMode
+        self.ferrofluidSpikePulse = ferrofluidSpikePulse
+        self.ferrofluidCorePulse = ferrofluidCorePulse
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case scene, cameraSpeed, warpFold, pulsateZoom, glow, foldRecursion
+        case tubeRadius, twist, mandelbulbPower, ifsMode
+        case ferrofluidSpikePulse, ferrofluidCorePulse
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        scene = try container.decode(SceneKind.self, forKey: .scene)
+        cameraSpeed = try container.decode(Float.self, forKey: .cameraSpeed)
+        warpFold = try container.decode(Float.self, forKey: .warpFold)
+        pulsateZoom = try container.decode(Float.self, forKey: .pulsateZoom)
+        glow = try container.decode(Float.self, forKey: .glow)
+        foldRecursion = try container.decode(Float.self, forKey: .foldRecursion)
+        tubeRadius = try container.decode(Float.self, forKey: .tubeRadius)
+        twist = try container.decode(Float.self, forKey: .twist)
+        mandelbulbPower = try container.decode(Float.self, forKey: .mandelbulbPower)
+        ifsMode = try container.decode(Float.self, forKey: .ifsMode)
+        ferrofluidSpikePulse = try container.decodeIfPresent(Float.self, forKey: .ferrofluidSpikePulse) ?? 0.55
+        ferrofluidCorePulse = try container.decodeIfPresent(Float.self, forKey: .ferrofluidCorePulse) ?? 0.50
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(scene, forKey: .scene)
+        try container.encode(cameraSpeed, forKey: .cameraSpeed)
+        try container.encode(warpFold, forKey: .warpFold)
+        try container.encode(pulsateZoom, forKey: .pulsateZoom)
+        try container.encode(glow, forKey: .glow)
+        try container.encode(foldRecursion, forKey: .foldRecursion)
+        try container.encode(tubeRadius, forKey: .tubeRadius)
+        try container.encode(twist, forKey: .twist)
+        try container.encode(mandelbulbPower, forKey: .mandelbulbPower)
+        try container.encode(ifsMode, forKey: .ifsMode)
+        try container.encode(ferrofluidSpikePulse, forKey: .ferrofluidSpikePulse)
+        try container.encode(ferrofluidCorePulse, forKey: .ferrofluidCorePulse)
     }
 }
 
@@ -293,6 +337,10 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
                 next.glitch.vhsTear = route.evaluate(base: next.glitch.vhsTear, levels: levels)
             case .blockDisplace:
                 next.glitch.blockDisplace = route.evaluate(base: next.glitch.blockDisplace, levels: levels)
+            case .ferrofluidSpikes:
+                next.scene.ferrofluidSpikePulse = route.evaluate(base: next.scene.ferrofluidSpikePulse, levels: levels)
+            case .ferrofluidCore:
+                next.scene.ferrofluidCorePulse = route.evaluate(base: next.scene.ferrofluidCorePulse, levels: levels)
             }
         }
         return next
@@ -315,6 +363,35 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
         case .chromatic: return applied.glitch.chromatic
         case .vhsTear: return applied.glitch.vhsTear
         case .blockDisplace: return applied.glitch.blockDisplace
+        case .ferrofluidSpikes: return applied.scene.ferrofluidSpikePulse
+        case .ferrofluidCore: return applied.scene.ferrofluidCorePulse
+        }
+    }
+
+    public static func recommendedGroove(for scene: SceneKind) -> [ParameterRoute] {
+        switch scene {
+        case .lSystem:
+            return [
+                ParameterRoute(source: .bass, target: .pulsateZoom, amount: 0.85, minValue: 0.25, maxValue: 1.0, attackMs: 40, releaseMs: 280),
+                ParameterRoute(source: .bass, target: .warpFold, amount: 0.7, minValue: 0.2, maxValue: 1.0, attackMs: 50, releaseMs: 320),
+                ParameterRoute(source: .drumPulse, target: .twist, amount: 0.8, minValue: 0.15, maxValue: 1.0, attackMs: 20, releaseMs: 220),
+                ParameterRoute(source: .mid, target: .palettePhaseOffset, amount: 0.65, minValue: 0.0, maxValue: 1.0, attackMs: 60, releaseMs: 400)
+            ]
+        case .mengerCathedral:
+            return [
+                ParameterRoute(source: .sub, target: .warpFold, amount: 0.8, minValue: 0.2, maxValue: 1.0, attackMs: 45, releaseMs: 300),
+                ParameterRoute(source: .bass, target: .warpFold, amount: 0.55, minValue: 0.25, maxValue: 1.0, attackMs: 40, releaseMs: 260),
+                ParameterRoute(source: .mid, target: .twist, amount: 0.75, minValue: 0.1, maxValue: 1.0, attackMs: 50, releaseMs: 340),
+                ParameterRoute(source: .highMid, target: .glow, amount: 0.8, minValue: 0.35, maxValue: 1.0, attackMs: 30, releaseMs: 240),
+                ParameterRoute(source: .drumPulse, target: .cameraSpeed, amount: 0.7, minValue: 0.35, maxValue: 1.0, attackMs: 18, releaseMs: 200)
+            ]
+        case .ferrofluidOrb:
+            return [
+                ParameterRoute(source: .drumPulse, target: .ferrofluidSpikes, amount: 1.0, minValue: 0.25, maxValue: 1.0, attackMs: 16, releaseMs: 220),
+                ParameterRoute(source: .bass, target: .ferrofluidCore, amount: 0.9, minValue: 0.2, maxValue: 1.0, attackMs: 35, releaseMs: 280)
+            ]
+        default:
+            return []
         }
     }
 

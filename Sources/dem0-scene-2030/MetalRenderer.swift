@@ -133,10 +133,14 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         motionPrimed = true
         lastMotionTime = time
         if applied.scene.scene != preset.scene.scene {
+            // Keep the renderer on the destination scene even if the host preset lags a frame.
+            preset.scene.scene = applied.scene.scene
             onSceneChanged?(applied.scene.scene)
         }
         lastScene = applied.scene.scene
     }
+
+    var sceneBlend: SceneBlendState { motion.blend }
 
     func renderOffscreen(
         width: Int,
@@ -342,6 +346,17 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         preset: VisualizerPreset,
         audioForFrame: (Int) -> BandLevels
     ) -> [UInt8] {
+        renderBGRAFrames(width: width, height: height, frames: frames, preset: preset, presetForFrame: { _ in preset }, audioForFrame: audioForFrame)
+    }
+
+    func renderBGRAFrames(
+        width: Int,
+        height: Int,
+        frames: Int,
+        preset: VisualizerPreset,
+        presetForFrame: (Int) -> VisualizerPreset,
+        audioForFrame: (Int) -> BandLevels
+    ) -> [UInt8] {
         self.preset = preset
         self.audio = audioForFrame(0)
         rebuildTextures(size: CGSize(width: width, height: height))
@@ -366,6 +381,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
 
         for frame in 0..<max(frames, 1) {
             guard let cmd = queue.makeCommandBuffer() else { return [] }
+            self.preset = presetForFrame(frame)
             self.audio = audioForFrame(frame)
             time = Float(frame) / 60
             stepMotion(dt: 1.0 / 60.0, time: time)

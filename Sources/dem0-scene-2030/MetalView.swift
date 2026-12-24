@@ -33,8 +33,13 @@ struct MetalViewport: NSViewRepresentable {
             }
         }
         context.coordinator.renderer?.onSceneChanged = { [weak model] scene in
-            DispatchQueue.main.async {
+            let apply = {
                 model?.preset.scene.scene = scene
+            }
+            if Thread.isMainThread {
+                apply()
+            } else {
+                DispatchQueue.main.async(execute: apply)
             }
         }
         return view
