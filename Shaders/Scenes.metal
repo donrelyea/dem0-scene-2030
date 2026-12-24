@@ -303,7 +303,7 @@ float lsystemTreeDE(float3 p, constant SceneUniforms &u, thread float &trap) {
         float3 dir = lsystemTreeChildDir(dirS[top], sideS[top], az, tilt);
         float len = max(lsystemTreeSegLen(nextGen) * grow, 0.02);
         float r1 = max(radS[top], 0.020);
-        float r2 = max(r1 * 0.62, 0.020);
+        float r2 = max(r1 * 0.64, 0.022);
         float3 a = posS[top];
         float3 b = a + dir * len;
         float skip = length(p - a) - len - r1;
@@ -366,8 +366,8 @@ float3 renderLSystemTree(float3 ro, float3 rd, constant SceneUniforms &u) {
     }
 
     float skyT = clamp(rd.y * 0.55 + 0.42, 0.0, 1.0);
-    float3 sky = mix(pal(0.04, u) * 0.10, pal(0.38, u) * 0.20, skyT);
-    sky += pal(0.72, u) * exp(-18.0 * abs(rd.y + 0.02)) * 0.12;
+    float3 sky = mix(pal(0.12, u) * 0.18, pal(0.58, u) * 0.28, skyT);
+    sky += pal(0.78, u) * exp(-16.0 * abs(rd.y + 0.02)) * 0.16;
     float3 col = sky;
 
     if (hit) {
@@ -377,10 +377,10 @@ float3 renderLSystemTree(float3 ro, float3 rd, constant SceneUniforms &u) {
             float radial = length(p.xz);
             float glow = exp(-1.8 * radial);
             float mirror = 0.5 + 0.5 * sin(p.x * 3.4 + p.z * 2.6 + uCameraPhase(u) * 0.4);
-            col = pal(0.08, u) * 0.12;
-            col += pal(0.22, u) * glow * 0.38;
-            col += pal(0.48 + 0.18 * mirror, u) * fres * 0.28;
-            col += pal(0.70, u) * glow * fres * 0.16;
+            col = pal(0.10, u) * 0.16;
+            col += pal(0.28, u) * glow * 0.46;
+            col += pal(0.52 + 0.20 * mirror, u) * fres * 0.34;
+            col += pal(0.76, u) * glow * fres * 0.20;
         } else {
             float3 n = tetraNormalLSystemTree(p, u);
             float3 key = safeNormalize(float3(0.38, 0.84, -0.30), float3(0.0, 1.0, 0.0));
@@ -390,13 +390,13 @@ float3 renderLSystemTree(float3 ro, float3 rd, constant SceneUniforms &u) {
             float rim = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.1);
             float spec = pow(max(dot(n, halfV), 1e-5), 34.0);
             float heightT = clamp((p.y + 1.35) / 2.80, 0.0, 1.0);
-            float hue = clamp(0.08 + 0.78 * heightT + hitGen * 0.035, 0.04, 0.96);
+            float hue = clamp(0.03 + 0.90 * heightT + hitGen * 0.04, 0.02, 0.98);
             float tip = smoothstep(3.6, 5.0, hitGen);
-            col = pal(hue, u) * (0.28 + 0.74 * ndl);
-            col += pal(clamp(hue + 0.10, 0.0, 1.0), u) * spec * 0.38;
-            col += pal(clamp(hue + 0.18, 0.0, 1.0), u) * rim * 0.52;
-            col += pal(0.92, u) * tip * (0.62 + 0.28 * uDrumPulse(u) + 0.18 * uGlow(u));
-            col += pal(clamp(hue + 0.28, 0.0, 1.0), u) * clamp(dot(n, rimL), 0.0, 1.0) * 0.16;
+            col = pal(hue, u) * (0.46 + 0.82 * ndl);
+            col += pal(clamp(hue + 0.12, 0.0, 1.0), u) * spec * 0.42;
+            col += pal(clamp(hue + 0.22, 0.0, 1.0), u) * rim * 0.58;
+            col += pal(0.96, u) * tip * (0.78 + 0.32 * uDrumPulse(u) + 0.22 * uGlow(u));
+            col += pal(clamp(hue + 0.32, 0.0, 1.0), u) * clamp(dot(n, rimL), 0.0, 1.0) * 0.20;
         }
     }
     return sanitizeRGB(col);
@@ -1068,11 +1068,11 @@ float3 renderTerrain(float3 ro, float3 rd, constant SceneUniforms &u) {
         elevRing *= 0.12 + 0.50 * mid + 0.38 * high;
         float lit = 0.34 + 0.46 * ndl + 0.16 * facing;
         col = pal(hue, u) * lit;
-        col += pal(mix(0.45, 0.98, hNorm), u) * neon * (0.55 + 0.45 * uGlow(u));
-        col += pal(0.88, u) * elevRing * 0.42;
-        col += pal(0.62, u) * grid * 0.38;
-        col += pal(0.92, u) * wave * (0.85 + uDrumPulse(u) + 0.25 * mid);
-        col += pal(0.97, u) * rim * (0.28 + 0.22 * hNorm);
+        col += pal(mix(0.45, 0.98, hNorm), u) * neon * (0.42 + 0.32 * uGlow(u));
+        col += pal(0.88, u) * elevRing * 0.32;
+        col += pal(0.62, u) * grid * 0.28;
+        col += pal(0.92, u) * wave * (0.55 + 0.45 * uDrumPulse(u) + 0.18 * mid);
+        col += pal(0.97, u) * rim * (0.22 + 0.18 * hNorm);
         col = max(col, horizonCol * 0.55);
     }
     float fog = 1.0 - exp(-0.035 * t);
@@ -1543,7 +1543,7 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     if (scene == 11) zoom = 1.15;
     if (scene == 14) zoom = 1.05;
     if (scene == 16) zoom = 1.22;
-    if (scene == 19) zoom = 1.42;
+    if (scene == 19) zoom = 1.78;
     float2 sampleUV = uv;
     if (scene == 1) {
         float warp = clamp(uWarp(u), 0.0, 1.0);
