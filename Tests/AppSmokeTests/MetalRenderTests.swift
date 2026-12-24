@@ -170,6 +170,23 @@ final class MetalRenderTests: XCTestCase {
             XCTAssertGreaterThan(luma, 0.04, "L-System at \(stamp)s went dark")
             XCTAssertGreaterThan(means.r + means.g + means.b, 0.10, "L-System at \(stamp)s was too dim")
             XCTAssertGreaterThan(litFraction, 0.04, "L-System at \(stamp)s lost its visible branches")
+            var leftLit = 0
+            var rightLit = 0
+            let half = width / 2
+            for y in 0..<height {
+                for x in 0..<width {
+                    let i = (y * width + x) * 4
+                    let sum = Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])
+                    if sum > 40 {
+                        if x < half { leftLit += 1 } else { rightLit += 1 }
+                    }
+                }
+            }
+            let halfPixels = Float(max(half * height, 1))
+            XCTAssertGreaterThan(Float(leftLit) / halfPixels, 0.03, "L-System at \(stamp)s left the left half empty")
+            XCTAssertGreaterThan(Float(rightLit) / halfPixels, 0.03, "L-System at \(stamp)s left the right half empty")
+            let chroma = abs(means.r - means.g) + abs(means.g - means.b) + abs(means.b - means.r)
+            XCTAssertGreaterThan(chroma, 0.02, "L-System at \(stamp)s collapsed toward monochrome")
             frames[stamp] = pixels
         }
 

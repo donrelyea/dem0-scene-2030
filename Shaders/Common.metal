@@ -235,6 +235,25 @@ static inline float sdCapsule(float3 p, float3 a, float3 b, float r) {
     return length(pa - ba * h) - r;
 }
 
+static inline float sdRoundCone(float3 p, float3 a, float3 b, float r1, float r2) {
+    float3 ba = b - a;
+    float l2 = dot(ba, ba);
+    float rr = r1 - r2;
+    float a2 = l2 - rr * rr;
+    float il2 = 1.0 / max(l2, 1e-5);
+    float3 pa = p - a;
+    float y = dot(pa, ba);
+    float z = y - l2;
+    float3 x = pa * l2 - ba * y;
+    float x2 = dot(x, x);
+    float y2 = y * y * l2;
+    float z2 = z * z * l2;
+    float k = sign(rr) * rr * rr * x2;
+    if (sign(z) * a2 * z2 > k) return sqrt(max(x2 + z2, 0.0)) * il2 - r2;
+    if (sign(y) * a2 * y2 < k) return sqrt(max(x2 + y2, 0.0)) * il2 - r1;
+    return (sqrt(max(x2 * a2 * il2, 0.0)) + y * rr) * il2 - r1;
+}
+
 static inline float sdTaperedCapsule(float3 p, float3 a, float3 b, float r1, float r2) {
     float3 pa = p - a;
     float3 ba = b - a;
