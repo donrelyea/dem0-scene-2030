@@ -120,7 +120,7 @@ float lsystemDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     float twist = lsystemWrap(uTwist(u));
     for (int i = 0; i < 6; i++) {
         float segGrow = (i == 0) ? 1.0 : clamp(growthLevel - float(i), 0.0, 1.0);
-        float len = (i == 0 ? 0.72 : 0.46) * max(segGrow, i == 0 ? 1.0 : 0.0);
+        float len = (i == 0 ? 1.20 : 0.92) * max(segGrow, i == 0 ? 1.0 : 0.0);
         if (segGrow > 0.001) {
             float3 a = float3(0.0, 0.0, 0.0);
             float3 b = float3(0.0, max(len, 0.02), 0.0);
@@ -136,8 +136,8 @@ float lsystemDE(float3 p, constant SceneUniforms &u, thread float &trap) {
         float tilt = 0.52 + 0.04 * sin(twist) + 0.02 * float(i);
         p.xy = rot(p.xy, tilt * max(segGrow, 0.35));
         p.y -= max(len, 0.02);
-        p *= 1.40;
-        scale *= 1.40;
+        p *= 1.32;
+        scale *= 1.32;
         r1 = r2;
         r2 *= 0.58;
     }
@@ -189,10 +189,10 @@ float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
         float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.0);
         float hue = fract(uPalettePhase(u) + hitGen * 0.15);
         float tip = smoothstep(3.5, 5.0, hitGen);
-        col = pal(hue, u) * (0.22 + 0.7 * ndl);
-        col += pal(hue + 0.08, u) * spec * 0.35;
-        col += pal(hue + 0.2, u) * fres * 0.42;
-        col += pal(fract(hue + 0.35), u) * tip * (0.4 + 0.25 * uDrumPulse(u));
+        col = pal(hue, u) * (0.38 + 0.72 * ndl);
+        col += pal(hue + 0.08, u) * spec * 0.4;
+        col += pal(hue + 0.2, u) * fres * 0.5;
+        col += pal(fract(hue + 0.35), u) * tip * (0.55 + 0.25 * uDrumPulse(u));
     }
     return sanitizeRGB(col);
 }
@@ -1281,7 +1281,7 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     }
     float zoom = 1.35 - 0.25 * uPulsate(u) * uModPulse(u) * uAudioBass(u);
     if (scene == 0) zoom = 1.15;
-    if (scene == 1) zoom = 1.22;
+    if (scene == 1) zoom = 1.55;
     if (scene == 3) zoom = 1.25;
     if (scene == 8) zoom = 1.05;
     if (scene == 10) zoom = 1.22;
