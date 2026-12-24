@@ -145,14 +145,15 @@ public struct PostUniforms {
         applyRoutes: Bool = true
     ) -> PostUniforms {
         let preset = applyRoutes ? preset.applyingAudioRoutes(audio) : preset
-        let g = preset.glitch
+        let g = preset.glitch.effectiveForPostProcess()
+        let glitchTrigger = preset.glitch.glitchFXEnabled ? preset.modulation.glitchTrigger : 0
         return PostUniforms(
             row0: SIMD4(size.x, size.y, time, g.feedback),
             row1: SIMD4(g.feedbackZoom, g.feedbackRotate, g.chromatic, g.scanlines),
             row2: SIMD4(g.curvature, g.vignette, g.vhsTear, g.tracking),
             row3: SIMD4(g.blockDisplace, g.datamosh, g.bitCrush, g.dither),
             row4: SIMD4(g.grain, g.bloom, audio.onset, audio.bass),
-            row5: SIMD4(audio.air, preset.modulation.glitchTrigger, 0, 0)
+            row5: SIMD4(audio.air, glitchTrigger, 0, 0)
         )
     }
 }

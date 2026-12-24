@@ -41,6 +41,70 @@ final class MetalRenderTests: XCTestCase {
         }
     }
 
+    func testDisabledGlitchFXRendersWithoutTearDistortion() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else {
+            throw XCTSkip("Metal device unavailable")
+        }
+        guard let renderer = MetalRenderer() else {
+            throw XCTSkip("Metal renderer unavailable")
+        }
+
+        var clean = VisualizerPreset.default
+        clean.scene.scene = .plasma
+        clean.glitch.feedback = 0
+        clean.glitch.bloom = 0.2
+        clean.glitch.glitchFXEnabled = false
+        clean.glitch.chromatic = 0
+        clean.glitch.scanlines = 0
+        clean.glitch.curvature = 0
+        clean.glitch.vignette = 0
+        clean.glitch.vhsTear = 0
+        clean.glitch.tracking = 0
+        clean.glitch.blockDisplace = 0
+        clean.glitch.datamosh = 0
+        clean.glitch.bitCrush = 0
+        clean.glitch.dither = 0
+        clean.glitch.grain = 0
+
+        var bypassed = clean
+        bypassed.glitch.chromatic = 0.95
+        bypassed.glitch.scanlines = 0.9
+        bypassed.glitch.curvature = 0.85
+        bypassed.glitch.vignette = 0.8
+        bypassed.glitch.vhsTear = 1.0
+        bypassed.glitch.tracking = 0.9
+        bypassed.glitch.blockDisplace = 1.0
+        bypassed.glitch.datamosh = 0.95
+        bypassed.glitch.bitCrush = 0.9
+        bypassed.glitch.dither = 0.85
+        bypassed.glitch.grain = 0.9
+        bypassed.modulation.glitchTrigger = 1
+        bypassed.audioRoutes = [
+            ParameterRoute(source: .bass, target: .chromatic, amount: 1, minValue: 0.4, maxValue: 1),
+            ParameterRoute(source: .onset, target: .vhsTear, amount: 1, minValue: 0.4, maxValue: 1),
+            ParameterRoute(source: .drumPulse, target: .blockDisplace, amount: 1, minValue: 0.4, maxValue: 1)
+        ]
+
+        var distorted = bypassed
+        distorted.glitch.glitchFXEnabled = true
+
+        let audio = BandLevels(sub: 0.85, bass: 0.92, mid: 0.55, highMid: 0.48, air: 0.3, onset: 0.9, rms: 0.8, drumPulse: 0.9)
+        let cleanPixels = renderer.renderBGRAFrames(width: 64, height: 36, frames: 4, preset: clean, audio: audio)
+        let bypassedPixels = renderer.renderBGRAFrames(width: 64, height: 36, frames: 4, preset: bypassed, audio: audio)
+        let distortedPixels = renderer.renderBGRAFrames(width: 64, height: 36, frames: 4, preset: distorted, audio: audio)
+
+        let bypassDelta = meanAbsDelta(cleanPixels, bypassedPixels)
+        let distortDelta = meanAbsDelta(cleanPixels, distortedPixels)
+        XCTAssertLessThan(bypassDelta, Float(0.02), "Disabled Glitch & Tear FX still distorted the frame")
+        XCTAssertGreaterThan(distortDelta, bypassDelta + Float(0.01), "Enabled glitch sliders did not change the rendered frame")
+
+        let means = means(from: bypassedPixels)
+        XCTAssertTrue(means.r.isFinite && means.g.isFinite && means.b.isFinite)
+        XCTAssertGreaterThan(means.r + means.g + means.b, Float(0.04), "Disabled glitch FX rendered a blank frame")
+        XCTAssertEqual(bypassed.glitch.vhsTear, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(bypassed.glitch.chromatic, 0.95, accuracy: 0.0001)
+    }
+
     func testSpectrumArenaIsBrightAndColorfulEvenWhenQuiet() throws {
         guard MTLCreateSystemDefaultDevice() != nil else {
             throw XCTSkip("Metal device unavailable")

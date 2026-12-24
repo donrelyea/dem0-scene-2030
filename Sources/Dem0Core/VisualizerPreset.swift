@@ -185,6 +185,8 @@ public struct ModulationRouting: Equatable, Codable, Sendable {
 }
 
 public struct GlitchParameters: Equatable, Codable, Sendable {
+    /// Master switch for glitch, tear, and distress post effects. Slider values stay stored when this is off.
+    public var glitchFXEnabled: Bool
     public var feedback: Float
     public var feedbackZoom: Float
     public var feedbackRotate: Float
@@ -202,6 +204,7 @@ public struct GlitchParameters: Equatable, Codable, Sendable {
     public var bloom: Float
 
     public init(
+        glitchFXEnabled: Bool = true,
         feedback: Float = 0.28,
         feedbackZoom: Float = 0.12,
         feedbackRotate: Float = 0.08,
@@ -218,6 +221,7 @@ public struct GlitchParameters: Equatable, Codable, Sendable {
         grain: Float = 0.16,
         bloom: Float = 0.40
     ) {
+        self.glitchFXEnabled = glitchFXEnabled
         self.feedback = feedback
         self.feedbackZoom = feedbackZoom
         self.feedbackRotate = feedbackRotate
@@ -233,6 +237,72 @@ public struct GlitchParameters: Equatable, Codable, Sendable {
         self.dither = dither
         self.grain = grain
         self.bloom = bloom
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case glitchFXEnabled
+        case feedback, feedbackZoom, feedbackRotate
+        case chromatic, scanlines, curvature, vignette
+        case vhsTear, tracking, blockDisplace, datamosh
+        case bitCrush, dither, grain, bloom
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        glitchFXEnabled = try container.decodeIfPresent(Bool.self, forKey: .glitchFXEnabled) ?? true
+        feedback = try container.decode(Float.self, forKey: .feedback)
+        feedbackZoom = try container.decode(Float.self, forKey: .feedbackZoom)
+        feedbackRotate = try container.decode(Float.self, forKey: .feedbackRotate)
+        chromatic = try container.decode(Float.self, forKey: .chromatic)
+        scanlines = try container.decode(Float.self, forKey: .scanlines)
+        curvature = try container.decode(Float.self, forKey: .curvature)
+        vignette = try container.decode(Float.self, forKey: .vignette)
+        vhsTear = try container.decode(Float.self, forKey: .vhsTear)
+        tracking = try container.decode(Float.self, forKey: .tracking)
+        blockDisplace = try container.decode(Float.self, forKey: .blockDisplace)
+        datamosh = try container.decode(Float.self, forKey: .datamosh)
+        bitCrush = try container.decode(Float.self, forKey: .bitCrush)
+        dither = try container.decode(Float.self, forKey: .dither)
+        grain = try container.decode(Float.self, forKey: .grain)
+        bloom = try container.decode(Float.self, forKey: .bloom)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(glitchFXEnabled, forKey: .glitchFXEnabled)
+        try container.encode(feedback, forKey: .feedback)
+        try container.encode(feedbackZoom, forKey: .feedbackZoom)
+        try container.encode(feedbackRotate, forKey: .feedbackRotate)
+        try container.encode(chromatic, forKey: .chromatic)
+        try container.encode(scanlines, forKey: .scanlines)
+        try container.encode(curvature, forKey: .curvature)
+        try container.encode(vignette, forKey: .vignette)
+        try container.encode(vhsTear, forKey: .vhsTear)
+        try container.encode(tracking, forKey: .tracking)
+        try container.encode(blockDisplace, forKey: .blockDisplace)
+        try container.encode(datamosh, forKey: .datamosh)
+        try container.encode(bitCrush, forKey: .bitCrush)
+        try container.encode(dither, forKey: .dither)
+        try container.encode(grain, forKey: .grain)
+        try container.encode(bloom, forKey: .bloom)
+    }
+
+    /// Copy used for rendering. Distress sliders stay on `self` so re-enabling restores them.
+    public func effectiveForPostProcess() -> GlitchParameters {
+        guard !glitchFXEnabled else { return self }
+        var next = self
+        next.chromatic = 0
+        next.scanlines = 0
+        next.curvature = 0
+        next.vignette = 0
+        next.vhsTear = 0
+        next.tracking = 0
+        next.blockDisplace = 0
+        next.datamosh = 0
+        next.bitCrush = 0
+        next.dither = 0
+        next.grain = 0
+        return next
     }
 }
 
@@ -346,7 +416,12 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
         return next
     }
 
-    public func modulatedValue(for target: ModulationTarget, levels: BandLevels, applyRoutes: Bool = true) -> Float {
+    public func modulatedValue(
+        for target: ModulationTarget,
+        levels: BandLevels,
+        applyRoutes: Bool = true,
+        respectGlitchFXGate: Bool = true
+    ) -> Float {
         let applied = applyRoutes ? applyingAudioRoutes(levels) : self
         switch target {
         case .mandelbulbPower: return applied.scene.mandelbulbPower
@@ -360,9 +435,12 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
         case .paletteCycleSpeed: return applied.palette.cycleSpeed
         case .palettePhaseOffset: return applied.palette.phaseOffset
         case .feedback: return applied.glitch.feedback
-        case .chromatic: return applied.glitch.chromatic
-        case .vhsTear: return applied.glitch.vhsTear
-        case .blockDisplace: return applied.glitch.blockDisplace
+        case .chromatic:
+            return (!respectGlitchFXGate || applied.glitch.glitchFXEnabled) ? applied.glitch.chromatic : 0
+        case .vhsTear:
+            return (!respectGlitchFXGate || applied.glitch.glitchFXEnabled) ? applied.glitch.vhsTear : 0
+        case .blockDisplace:
+            return (!respectGlitchFXGate || applied.glitch.glitchFXEnabled) ? applied.glitch.blockDisplace : 0
         case .ferrofluidSpikes: return applied.scene.ferrofluidSpikePulse
         case .ferrofluidCore: return applied.scene.ferrofluidCorePulse
         }

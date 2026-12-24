@@ -266,6 +266,11 @@ struct InspectorView: View {
 
     private var glitchTab: some View {
         VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: "Glitch & Distress")
+            Toggle("Glitch & Tear FX", isOn: $model.preset.glitch.glitchFXEnabled)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(Theme.text)
             SectionLabel(text: "Feedback")
             DarkSlider(title: "Trails / Ghosting", value: $model.preset.glitch.feedback)
             DarkSlider(title: "Feedback Zoom", value: $model.preset.glitch.feedbackZoom)

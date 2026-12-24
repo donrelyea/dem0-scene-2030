@@ -179,7 +179,7 @@ public struct RouteSmoother: Sendable {
     }
 
     private func baseValue(_ target: ModulationTarget, in preset: VisualizerPreset) -> Float {
-        preset.modulatedValue(for: target, levels: .zero, applyRoutes: false)
+        preset.modulatedValue(for: target, levels: .zero, applyRoutes: false, respectGlitchFXGate: false)
     }
 
     private func write(_ value: Float, target: ModulationTarget, into preset: VisualizerPreset) -> VisualizerPreset {
