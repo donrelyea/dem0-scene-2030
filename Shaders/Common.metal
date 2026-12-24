@@ -235,6 +235,14 @@ static inline float sdCapsule(float3 p, float3 a, float3 b, float r) {
     return length(pa - ba * h) - r;
 }
 
+static inline float sdTaperedCapsule(float3 p, float3 a, float3 b, float r1, float r2) {
+    float3 pa = p - a;
+    float3 ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+    float r = mix(r1, r2, h);
+    return length(pa - ba * h) - r;
+}
+
 static inline float3 safeNormalize(float3 v, float3 fallback) {
     float len = length(v);
     return len > 1e-5 ? v / len : fallback;
