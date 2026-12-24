@@ -101,9 +101,9 @@ float lsystemGrowth(constant SceneUniforms &u) {
     float phase = uCameraPhase(u);
     // cos starts at full bloom so the default snapshot lands in a lush tree.
     float bloom = 0.5 + 0.5 * cos(phase * 1.35);
-    float level = mix(3.6, 6.0, bloom);
-    level += 0.35 * clamp(uAudioBass(u), 0.0, 1.0) + 0.45 * clamp(uDrumPulse(u), 0.0, 1.0);
-    return clamp(level, 3.6, 6.0);
+    float level = mix(2.8, 5.8, bloom);
+    level += 0.25 * clamp(uAudioBass(u), 0.0, 1.0) + 0.30 * clamp(uDrumPulse(u), 0.0, 1.0);
+    return clamp(level, 2.8, 5.8);
 }
 
 float lsystemDE(float3 p, constant SceneUniforms &u, thread float &trap) {
@@ -124,7 +124,7 @@ float lsystemDE(float3 p, constant SceneUniforms &u, thread float &trap) {
         if (segGrow > 0.001) {
             float3 a = float3(0.0, 0.0, 0.0);
             float3 b = float3(0.0, max(len, 0.02), 0.0);
-            float tube = sdRoundCone(p, a, b, r1, r2) / scale;
+            float tube = sdRoundCone(p, a, b, max(r1, 0.022), max(r2, 0.018)) / scale;
             if (tube < d) {
                 d = tube;
                 trap = float(i);
@@ -138,8 +138,8 @@ float lsystemDE(float3 p, constant SceneUniforms &u, thread float &trap) {
         p.y -= max(len, 0.02);
         p *= 1.32;
         scale *= 1.32;
-        r1 = r2;
-        r2 *= 0.58;
+        r1 = max(r2, 0.022);
+        r2 = max(r2 * 0.58, 0.018);
     }
     // Tiny energy buds at the outermost tips.
     float bud = (length(p) - 0.035) / scale;
@@ -168,7 +168,7 @@ float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
     float3 p = ro;
     bool hit = false;
     float hitGen = 0.0;
-    for (int i = 0; i < 96; i++) {
+    for (int i = 0; i < 120; i++) {
         p = ro + rd * t;
         float d = lsystemDE(p, u, trap);
         if (d < 0.0010 * (1.0 + t * 0.25)) {
@@ -176,7 +176,7 @@ float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
             hitGen = trap;
             break;
         }
-        t += clamp(d * 0.65, 0.003, 0.16);
+        t += clamp(d * 0.55, 0.0025, 0.14);
         if (t > 12.0) break;
     }
     float3 col = mix(pal(0.05, u) * 0.10, pal(0.42, u) * 0.22, clamp(rd.y * 0.45 + 0.35, 0.0, 1.0));
@@ -187,7 +187,8 @@ float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
         float ndl = clamp(dot(n, light), 0.0, 1.0);
         float spec = pow(max(dot(n, halfV), 1e-5), 36.0);
         float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.0);
-        float hue = fract(uPalettePhase(u) + hitGen * 0.15);
+        float radial = length(p.xz);
+        float hue = fract(uPalettePhase(u) + hitGen * 0.15 + radial * 0.10 + p.y * 0.06);
         float tip = smoothstep(3.5, 5.0, hitGen);
         col = pal(hue, u) * (0.38 + 0.72 * ndl);
         col += pal(hue + 0.08, u) * spec * 0.4;
