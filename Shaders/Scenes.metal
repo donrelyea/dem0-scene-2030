@@ -275,7 +275,7 @@ float hilbertFlyDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     trap = channel;
     float tube = length(float2(radial - majorR, p.y));
     float carved = minorR - tube;
-    carved -= 0.045 * smoothstep(0.05, 0.0, channel) * (0.75 + 0.45 * drum);
+    carved -= 0.028 * smoothstep(0.042, 0.0, channel) * (0.75 + 0.45 * drum);
     return carved;
 }
 
@@ -306,9 +306,9 @@ float3 renderHilbertFlythrough(float3 ro, float3 rd, constant SceneUniforms &u) 
             break;
         }
         t += clamp(d * 0.72, 0.0035, 0.18);
-        if (t > 8.5) break;
+        if (t > 10.5) break;
     }
-    float3 col = pal(0.08, u) * 0.04;
+    float3 col = pal(0.08, u) * 0.05;
     if (hit) {
         float3 n = tetraNormalHilbertFly(p, u);
         float3 light = safeNormalize(float3(0.15, 0.55, 0.35) - rd * 0.15, float3(0.0, 1.0, 0.0));
@@ -324,8 +324,9 @@ float3 renderHilbertFlythrough(float3 ro, float3 rd, constant SceneUniforms &u) 
         col += pal(0.82, u) * spec * 0.55;
         col += pal(0.70 + 0.15 * uAudioMid(u), u) * fres * 0.42;
     }
-    float fog = 1.0 - exp(-0.22 * t);
-    col = mix(col, pal(0.12 + uPalettePhase(u) * 0.05, u) * 0.10, fog);
+    float fog = 1.0 - exp(-0.16 * t);
+    col = mix(col, pal(0.10 + uPalettePhase(u) * 0.08, u) * 0.08, fog * 0.85);
+    col += pal(0.55 + uPalettePhase(u) * 0.1, u) * exp(-1.8 * t) * 0.04;
     return sanitizeRGB(col);
 }
 
@@ -840,7 +841,7 @@ float ferrofluidDE(float3 p, constant SceneUniforms &u, thread float &trap) {
         float theta = acos(c);
         float tip = max(0.0, 1.0 - theta / 0.34);
         float band = ferroSpikeBand(i, u);
-        float local = tip * tip * (0.28 + 0.72 * band);
+        float local = tip * tip * (0.55 + 0.45 * band);
         if (local > spikes) {
             spikes = local;
             bandGlow = band;
@@ -899,13 +900,13 @@ float3 renderFerrofluid(float3 ro, float3 rd, constant SceneUniforms &u) {
         float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.1);
         float ridge = clamp(trap, 0.0, 1.0);
         float3 tint = pal(0.42 + ridge * 0.28 + pulse * 0.18 + uPalettePhase(u) * 0.04, u);
-        float3 metal = mix(float3(0.055, 0.06, 0.075), tint * 0.22, 0.35 + 0.45 * pulse) * (0.42 + 0.7 * ndl + 0.28 * fillN);
+        float3 metal = mix(float3(0.07, 0.075, 0.09), tint * 0.28, 0.35 + 0.45 * pulse) * (0.50 + 0.72 * ndl + 0.30 * fillN);
         col = metal;
-        col += tint * fres * (0.95 + 0.85 * pulse);
-        col += mix(tint, pal(0.78, u), 0.35) * spec * (0.42 + 0.7 * pulse + 0.25 * ridge);
-        col += pal(0.82 + pulse * 0.1, u) * ridge * (0.38 + 0.85 * pulse);
-        col += pal(0.35, u) * fillN * 0.16;
-        col += pal(0.2 + pulse * 0.25, u) * uFerroCore(u) * (0.18 + 0.28 * pulse + 0.2 * (1.0 - ridge));
+        col += tint * fres * (1.05 + 0.85 * pulse);
+        col += mix(tint, pal(0.78, u), 0.35) * spec * (0.48 + 0.7 * pulse + 0.25 * ridge);
+        col += pal(0.82 + pulse * 0.1, u) * ridge * (0.46 + 0.85 * pulse);
+        col += pal(0.35, u) * fillN * 0.20;
+        col += pal(0.2 + pulse * 0.25, u) * uFerroCore(u) * (0.24 + 0.28 * pulse + 0.2 * (1.0 - ridge));
     }
     return sanitizeRGB(col);
 }
@@ -1516,7 +1517,7 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
         float majorR = 1.35;
         ro = float3(cos(ang) * majorR, 0.035 * sin(fly * 0.9), sin(ang) * majorR);
         float3 tangent = float3(-sin(ang), 0.02 * cos(fly * 0.7), cos(ang));
-        ta = ro + tangent * 1.15;
+        ta = ro + tangent * 2.4;
     } else {
         ro = float3(sin(fly * 0.12) * 0.5, cos(fly * 0.1) * 0.4, -2.8 + 0.2 * sin(fly * 0.07));
         ta = float3(0.0, 0.0, 0.4);
@@ -1530,7 +1531,7 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     if (scene == 11) zoom = 1.15;
     if (scene == 14) zoom = 1.05;
     if (scene == 16) zoom = 1.22;
-    if (scene == 19) zoom = 1.18;
+    if (scene == 19) zoom = 0.92;
     float2 sampleUV = uv;
     if (scene == 1) {
         float warp = clamp(uWarp(u), 0.0, 1.0);
