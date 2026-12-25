@@ -91,6 +91,7 @@ final class DrumPulseTests: XCTestCase {
         )
         XCTAssertEqual(uniforms.row9.x, Float(0.8), accuracy: 0.0001)
         XCTAssertEqual(uniforms.row9.y, Float(0.2), accuracy: 0.0001)
-        XCTAssertEqual(MemoryLayout<SceneUniforms>.stride, 240)
+        XCTAssertEqual(MemoryLayout<SceneUniforms>.stride, 304)
+        XCTAssertEqual(UniformLayout.sceneSize, 304)
     }
 }

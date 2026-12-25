@@ -31,7 +31,7 @@ final class MetalRenderTests: XCTestCase {
         XCTAssertGreaterThan(cyber.b, 0.08, "Cyber Cyan/Magenta lost the blue channel")
         XCTAssertFalse(cyber.r < 0.02 && cyber.b < 0.02 && cyber.g > 0.2, "Cyber Cyan/Magenta collapsed to monochrome green")
 
-        for scene in [SceneKind.liquidChrome, .fractalTunnel, .mengerCathedral, .truchetRotozoom, .ferrofluidOrb, .shockwaveTerrain, .laserRibbon, .cymaticMandala, .spectrumArena, .voronoiCrystal, .solarCore, .hyperbolicEscher, .cyberVault] {
+        for scene in [SceneKind.liquidChrome, .fractalTunnel, .mengerCathedral, .truchetRotozoom, .ferrofluidOrb, .shockwaveTerrain, .laserRibbon, .cymaticMandala, .spectrumArena, .voronoiCrystal, .solarCore, .hyperbolicEscher, .cyberVault, .hilbertFlythrough] {
             let means = render(renderer, palette: .amigaNeon, frames: 3, scene: scene)
             XCTAssertGreaterThan(means.r + means.g + means.b, 0.04, "\(scene.title) rendered a blank frame")
             XCTAssertGreaterThan(max(means.r, means.g, means.b), 0.03, "\(scene.title) lost visible color")
@@ -257,6 +257,111 @@ final class MetalRenderTests: XCTestCase {
         let early = frames[0] ?? []
         let later = frames[15] ?? []
         XCTAssertGreaterThan(meanAbsDelta(early, later), Float(0.004), "L-System did not animate between 0s and 15s")
+    }
+
+    func testHilbertFlythroughStaysLitAndVisibleAcrossLongPlayback() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else {
+            throw XCTSkip("Metal device unavailable")
+        }
+        guard let renderer = MetalRenderer() else {
+            throw XCTSkip("Metal renderer unavailable")
+        }
+
+        var preset = VisualizerPreset.default
+        preset.scene.scene = .hilbertFlythrough
+        preset.glitch.feedback = 0.10
+        preset.audioRoutes = VisualizerPreset.recommendedGroove(for: .hilbertFlythrough)
+        let audio = BandLevels(sub: 0.55, bass: 0.72, mid: 0.48, highMid: 0.36, air: 0.22, onset: 0.4, rms: 0.6)
+        let width = 96
+        let height = 54
+        let stamps: [Float] = [0, 15, 60, 300]
+        var frames: [Float: [UInt8]] = [:]
+        for stamp in stamps {
+            let pixels = renderer.renderBGRAFrame(
+                width: width,
+                height: height,
+                time: stamp,
+                preset: preset,
+                audio: audio
+            )
+            XCTAssertEqual(pixels.count, width * height * 4, "Hilbert Fly-Through frame at \(stamp)s was empty")
+            let means = means(from: pixels)
+            let luma = 0.2126 * means.r + 0.7152 * means.g + 0.0722 * means.b
+            var lit = 0
+            var centerLit = 0
+            var leftLit = 0
+            var rightLit = 0
+            var darkWall = 0
+            var flooded = 0
+            let half = width / 2
+            let cx0 = width / 3
+            let cx1 = (width * 2) / 3
+            let cy0 = height / 4
+            let cy1 = (height * 3) / 4
+            for y in 0..<height {
+                for x in 0..<width {
+                    let i = (y * width + x) * 4
+                    let sum = Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])
+                    let pixelLuma = (0.0722 * Float(pixels[i]) + 0.7152 * Float(pixels[i + 1]) + 0.2126 * Float(pixels[i + 2])) / 255
+                    if sum > 40 {
+                        lit += 1
+                        if x < half { leftLit += 1 } else { rightLit += 1 }
+                        if x >= cx0 && x < cx1 && y >= cy0 && y < cy1 { centerLit += 1 }
+                    }
+                    if pixelLuma < 0.20 { darkWall += 1 }
+                    if pixelLuma > 0.42 { flooded += 1 }
+                }
+            }
+            let pixelCount = Float(max(width * height, 1))
+            let litFraction = Float(lit) / pixelCount
+            let halfPixels = Float(max(half * height, 1))
+            let centerPixels = Float(max((cx1 - cx0) * (cy1 - cy0), 1))
+            XCTAssertGreaterThan(luma, 0.035, "Hilbert Fly-Through at \(stamp)s went dark")
+            XCTAssertGreaterThan(means.r + means.g + means.b, 0.09, "Hilbert Fly-Through at \(stamp)s was too dim")
+            XCTAssertGreaterThan(litFraction, 0.08, "Hilbert Fly-Through at \(stamp)s lost its tunnel walls")
+            XCTAssertGreaterThan(Float(centerLit) / centerPixels, 0.08, "Hilbert Fly-Through at \(stamp)s left the frame uncentered")
+            XCTAssertGreaterThan(Float(leftLit) / halfPixels, 0.04, "Hilbert Fly-Through at \(stamp)s left the left half empty")
+            XCTAssertGreaterThan(Float(rightLit) / halfPixels, 0.04, "Hilbert Fly-Through at \(stamp)s left the right half empty")
+            XCTAssertLessThan(luma, 0.32, "Hilbert Fly-Through at \(stamp)s flooded the tunnel walls")
+            XCTAssertGreaterThan(Float(darkWall) / pixelCount, 0.36, "Hilbert Fly-Through at \(stamp)s lost its dark metal walls")
+            XCTAssertLessThan(Float(flooded) / pixelCount, 0.42, "Hilbert Fly-Through at \(stamp)s covered too much of the tunnel with glow")
+            let chroma = abs(means.r - means.g) + abs(means.g - means.b) + abs(means.b - means.r)
+            XCTAssertGreaterThan(chroma, 0.02, "Hilbert Fly-Through at \(stamp)s collapsed toward monochrome")
+            XCTAssertTrue(means.r.isFinite && means.g.isFinite && means.b.isFinite, "Hilbert Fly-Through at \(stamp)s produced NaN")
+            frames[stamp] = pixels
+        }
+
+        let early = frames[0] ?? []
+        let later = frames[15] ?? []
+        XCTAssertGreaterThan(meanAbsDelta(early, later), Float(0.004), "Hilbert Fly-Through did not animate between 0s and 15s")
+    }
+
+    func testShockwaveTerrainPumpsWithBassAndDrumHits() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else {
+            throw XCTSkip("Metal device unavailable")
+        }
+        guard let renderer = MetalRenderer() else {
+            throw XCTSkip("Metal renderer unavailable")
+        }
+
+        var preset = VisualizerPreset.default
+        preset.scene.scene = .shockwaveTerrain
+        preset.glitch.feedback = 0.08
+        preset.audioRoutes = VisualizerPreset.recommendedGroove(for: .shockwaveTerrain)
+        let quiet = BandLevels(sub: 0.06, bass: 0.07, mid: 0.08, highMid: 0.06, air: 0.04, onset: 0.0, rms: 0.06)
+        let hit = BandLevels(sub: 0.92, bass: 0.96, mid: 0.55, highMid: 0.62, air: 0.28, onset: 0.95, rms: 0.88, drumPulse: 0.94)
+        let quietPixels = renderer.renderBGRAFrame(width: 96, height: 54, time: 2.0, preset: preset, audio: quiet)
+        let hitPixels = renderer.renderBGRAFrame(width: 96, height: 54, time: 2.0, preset: preset, audio: hit)
+        XCTAssertEqual(quietPixels.count, 96 * 54 * 4)
+        XCTAssertEqual(hitPixels.count, quietPixels.count)
+
+        let quietMeans = means(from: quietPixels)
+        let hitMeans = means(from: hitPixels)
+        XCTAssertGreaterThan(quietMeans.r + quietMeans.g + quietMeans.b, 0.10, "Shockwave Terrain stayed too dark when quiet")
+        XCTAssertGreaterThan(hitMeans.r + hitMeans.g + hitMeans.b, 0.10, "Shockwave Terrain stayed too dark on a drum hit")
+        let quietChroma = abs(quietMeans.r - quietMeans.g) + abs(quietMeans.g - quietMeans.b) + abs(quietMeans.b - quietMeans.r)
+        XCTAssertGreaterThan(quietChroma, 0.02, "Shockwave Terrain lost height-mapped palette color")
+        XCTAssertGreaterThan(meanAbsDelta(quietPixels, hitPixels), Float(0.010), "Shockwave Terrain hills did not pump on bass and drum hits")
     }
 
     func testCaptureAllSceneSnapshots() throws {

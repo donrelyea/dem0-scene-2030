@@ -6,8 +6,8 @@ Every pixel is procedural GPU math. There are no bitmaps and no external texture
 
 ## Features
 
-- Nineteen fullscreen Metal generators, including Hilbert torus, Mandelbulb, spectrum arena, Voronoi crystal lattice, solar plasma core, hyperbolic Escher kaleidoscope, and cyber rain vault
-- Cosine palette engine with live RGB coefficients, gradient preview, cycle controls, and eight demoscene presets
+- Twenty fullscreen Metal generators, including Hilbert torus, Hilbert torus fly-through, kaleidoscopic L-System, Mandelbulb, spectrum arena, Voronoi crystal lattice, solar plasma core, hyperbolic Escher kaleidoscope, shockwave cyber terrain, and cyber rain vault
+- Cosine palette engine with live RGB coefficients, gradient preview, cycle controls, and sixteen demoscene presets
 - 5-band audio analysis with adaptive AGC, logarithmic compression, asymmetric smoothing, and spectral-flux onsets
 - Built-in synthetic demo pulse, waveform scrubber, transport, and drag-and-drop WAV / AIFF / MP3 / M4A / FLAC
 - Multi-pass glitch chain: feedback trails, chromatic aberration, CRT scanlines and curvature, VHS tear, block displacement, bit-crush, grain, and bloom

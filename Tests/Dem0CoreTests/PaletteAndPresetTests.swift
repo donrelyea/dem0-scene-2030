@@ -54,8 +54,14 @@ final class PaletteAndPresetTests: XCTestCase {
     }
 
     func testEightCuratedPalettePresets() {
-        XCTAssertEqual(PalettePreset.allCases.count, 8)
-        XCTAssertEqual(SceneKind.allCases.count, 19)
+        XCTAssertEqual(PalettePreset.allCases.count, 16)
+        XCTAssertEqual(SceneKind.allCases.count, 20)
+        XCTAssertEqual(SceneKind.hilbertFlythrough.rawValue, 19)
+        XCTAssertEqual(SceneKind.hilbertFlythrough.title, "Hilbert Torus Fly-Through")
+        XCTAssertFalse(VisualizerPreset.recommendedGroove(for: .hilbertFlythrough).isEmpty)
+        XCTAssertFalse(VisualizerPreset.recommendedGroove(for: .shockwaveTerrain).isEmpty)
+        XCTAssertEqual(PalettePreset.amigaCopper.rawValue, "Amiga Copper")
+        XCTAssertEqual(PalettePreset.vaporwaveChrome.rawValue, "Vaporwave Chrome")
     }
 
     func testPalettePresetsProduceDistinctFullColorGradients() {

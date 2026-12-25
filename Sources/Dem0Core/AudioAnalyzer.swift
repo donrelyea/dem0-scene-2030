@@ -12,6 +12,8 @@ public final class AudioAnalyzer: @unchecked Sendable {
     private var previousSpectrum: [Float]
     private var agcPeak: [Float]
     private var envelope: [Float]
+    private var spectrumEnvelope: [Float]
+    private var spectrumPeak: [Float]
     private var onsetEnvelope: Float = 0
     private var rmsEnvelope: Float = 0
 
@@ -27,12 +29,16 @@ public final class AudioAnalyzer: @unchecked Sendable {
         previousSpectrum = [Float](repeating: 0, count: Self.fftSize / 2)
         agcPeak = energyPrior.map { max(0.02, $0 * 0.35) }
         envelope = [Float](repeating: 0, count: 5)
+        spectrumEnvelope = [Float](repeating: 0, count: BandLevels.spectrumBandCount)
+        spectrumPeak = [Float](repeating: 0.04, count: BandLevels.spectrumBandCount)
     }
 
     public func reset() {
         previousSpectrum = [Float](repeating: 0, count: Self.fftSize / 2)
         agcPeak = energyPrior.map { max(0.02, $0 * 0.35) }
         envelope = [Float](repeating: 0, count: 5)
+        spectrumEnvelope = [Float](repeating: 0, count: BandLevels.spectrumBandCount)
+        spectrumPeak = [Float](repeating: 0.04, count: BandLevels.spectrumBandCount)
         onsetEnvelope = 0
         rmsEnvelope = 0
     }
@@ -121,6 +127,7 @@ public final class AudioAnalyzer: @unchecked Sendable {
         let rmsTarget = clamp01(log(1 + 12 * rmsRaw * sensitivity) / log(13))
         rmsEnvelope = lerp(rmsEnvelope, rmsTarget, rmsTarget > rmsEnvelope ? 0.5 : 0.12)
 
+        let spectrumBands = analyzeSpectrumBands(spectrum: spectrum, sampleRate: sampleRate)
         return BandLevels(
             sub: out[0],
             bass: out[1],
@@ -128,7 +135,50 @@ public final class AudioAnalyzer: @unchecked Sendable {
             highMid: out[3],
             air: out[4],
             onset: clamp01(onsetEnvelope),
-            rms: clamp01(rmsEnvelope)
+            rms: clamp01(rmsEnvelope),
+            spectrum: spectrumBands
         ).clamped()
+    }
+
+    /// Sixteen log-spaced bands from 20 Hz to 16 kHz for per-spike frequency mapping.
+    private func analyzeSpectrumBands(spectrum: [Float], sampleRate: Float) -> [Float] {
+        let binHz = sampleRate / Float(AudioAnalyzer.fftSize)
+        let count = BandLevels.spectrumBandCount
+        let minHz: Float = 20
+        let maxHz: Float = 16000
+        let logMin = log(minHz)
+        let logMax = log(maxHz)
+        var bands = [Float](repeating: 0, count: count)
+        let smooth = clamp01(smoothing)
+        for i in 0..<count {
+            let t0 = Float(i) / Float(count)
+            let t1 = Float(i + 1) / Float(count)
+            let lo = exp(logMin + (logMax - logMin) * t0)
+            let hi = exp(logMin + (logMax - logMin) * t1)
+            let i0 = max(1, Int(lo / binHz))
+            let i1 = min(spectrum.count - 1, max(i0, Int(hi / binHz)))
+            var acc: Float = 0
+            if i1 >= i0 {
+                for bin in i0...i1 {
+                    acc += spectrum[bin]
+                }
+                acc /= Float(i1 - i0 + 1)
+            }
+            let targetPeak = max(acc, 0.012)
+            if targetPeak > spectrumPeak[i] {
+                spectrumPeak[i] = lerp(spectrumPeak[i], targetPeak, 0.14)
+            } else {
+                spectrumPeak[i] = lerp(spectrumPeak[i], targetPeak, 0.03)
+            }
+            spectrumPeak[i] = max(spectrumPeak[i], 1e-5)
+            var x = acc / spectrumPeak[i]
+            x *= sensitivity
+            x = log(1 + 12 * max(0, x)) / log(13)
+            x = clamp01(x)
+            let coeff: Float = x > spectrumEnvelope[i] ? 0.55 * (1 - 0.4 * smooth) : 0.16 * (1 - 0.3 * smooth)
+            spectrumEnvelope[i] = lerp(spectrumEnvelope[i], x, clamp01(coeff))
+            bands[i] = clamp01(spectrumEnvelope[i])
+        }
+        return bands
     }
 }
