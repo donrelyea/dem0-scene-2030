@@ -249,7 +249,7 @@ float hilbertFlyOctave(float2 p, constant SceneUniforms &u, int octave) {
     if (h > 0.5) f.x = -f.x;
     float twist = (uTwist(u) * 0.18 + uCameraPhase(u) * 0.04) * (0.08 + 0.03 * float(octave));
     f = rot(f, twist);
-    float path = min(abs(f.x), abs(f.y));
+    float path = (h > 0.5) ? abs(f.x) : abs(f.y);
     float elbow = abs(length(f - float2(sign(f.x) * 0.5, sign(f.y) * 0.5)) - 0.5);
     return min(path, elbow);
 }
@@ -261,9 +261,9 @@ float hilbertFlyTrace(float2 uv, constant SceneUniforms &u, thread float &carve)
     float d1 = hilbertFlyOctave(p, u, 1);
     p = p * 2.0 + float2(0.5, 0.25);
     float d2 = hilbertFlyOctave(p, u, 2);
-    float line0 = smoothstep(0.065, 0.015, d0);
-    float line1 = smoothstep(0.055, 0.012, d1) * 0.65;
-    float line2 = smoothstep(0.045, 0.010, d2) * 0.40;
+    float line0 = smoothstep(0.018, 0.005, d0);
+    float line1 = smoothstep(0.013, 0.004, d1) * 0.50;
+    float line2 = smoothstep(0.009, 0.003, d2) * 0.22;
     carve = min(d0, min(d1, d2));
     return clamp(max(line0, max(line1, line2)), 0.0, 1.0);
 }
@@ -276,7 +276,7 @@ float hilbertFlyDE(float3 p, constant SceneUniforms &u, thread float &trap) {
     float radial = length(p.xz);
     float tor = atan2(p.z, p.x);
     float pol = atan2(p.y, radial - majorR);
-    float2 uv = float2(tor * 18.0 + uCameraPhase(u) * 0.85, pol * 2.0);
+    float2 uv = float2(tor * 22.0 + uCameraPhase(u) * 0.85, pol * 3.4);
     float carve = 0.0;
     float trace = hilbertFlyTrace(uv, u, carve);
     trap = trace;
@@ -327,10 +327,10 @@ float3 renderHilbertFlythrough(float3 ro, float3 rd, constant SceneUniforms &u) 
         float trace = clamp(hitTrap, 0.0, 1.0);
         float cycle = fract(uPalettePhase(u) + uCameraPhase(u) * 0.10 + atan2(p.z, p.x) * 0.15);
         float pulse = 0.55 + 0.45 * sin(cycle * 6.2831853 + uDrumPulse(u) * 2.2 + uAudioMid(u));
-        col = pal(0.08, u) * (0.04 + 0.09 * ndl);
-        col += pal(cycle, u) * trace * (1.05 + 0.55 * pulse + 0.28 * uGlow(u) + 0.35 * uDrumPulse(u));
-        col += pal(cycle + 0.16, u) * spec * (0.22 + 0.18 * trace);
-        col += pal(cycle + 0.30, u) * fres * 0.12;
+        col = float3(0.010, 0.012, 0.018) + pal(0.08, u) * (0.016 + 0.042 * ndl);
+        col += pal(cycle, u) * trace * (1.20 + 0.55 * pulse + 0.28 * uGlow(u) + 0.35 * uDrumPulse(u));
+        col += pal(cycle + 0.16, u) * spec * (0.16 + 0.24 * trace);
+        col += pal(cycle + 0.30, u) * fres * 0.14;
     }
     float fog = 1.0 - exp(-0.16 * t);
     float vanish = exp(-0.42 * t);

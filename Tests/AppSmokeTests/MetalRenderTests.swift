@@ -291,6 +291,8 @@ final class MetalRenderTests: XCTestCase {
             var centerLit = 0
             var leftLit = 0
             var rightLit = 0
+            var darkWall = 0
+            var flooded = 0
             let half = width / 2
             let cx0 = width / 3
             let cx1 = (width * 2) / 3
@@ -300,14 +302,18 @@ final class MetalRenderTests: XCTestCase {
                 for x in 0..<width {
                     let i = (y * width + x) * 4
                     let sum = Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])
+                    let pixelLuma = (0.0722 * Float(pixels[i]) + 0.7152 * Float(pixels[i + 1]) + 0.2126 * Float(pixels[i + 2])) / 255
                     if sum > 40 {
                         lit += 1
                         if x < half { leftLit += 1 } else { rightLit += 1 }
                         if x >= cx0 && x < cx1 && y >= cy0 && y < cy1 { centerLit += 1 }
                     }
+                    if pixelLuma < 0.20 { darkWall += 1 }
+                    if pixelLuma > 0.42 { flooded += 1 }
                 }
             }
-            let litFraction = Float(lit) / Float(max(width * height, 1))
+            let pixelCount = Float(max(width * height, 1))
+            let litFraction = Float(lit) / pixelCount
             let halfPixels = Float(max(half * height, 1))
             let centerPixels = Float(max((cx1 - cx0) * (cy1 - cy0), 1))
             XCTAssertGreaterThan(luma, 0.035, "Hilbert Fly-Through at \(stamp)s went dark")
@@ -316,6 +322,9 @@ final class MetalRenderTests: XCTestCase {
             XCTAssertGreaterThan(Float(centerLit) / centerPixels, 0.08, "Hilbert Fly-Through at \(stamp)s left the frame uncentered")
             XCTAssertGreaterThan(Float(leftLit) / halfPixels, 0.04, "Hilbert Fly-Through at \(stamp)s left the left half empty")
             XCTAssertGreaterThan(Float(rightLit) / halfPixels, 0.04, "Hilbert Fly-Through at \(stamp)s left the right half empty")
+            XCTAssertLessThan(luma, 0.32, "Hilbert Fly-Through at \(stamp)s flooded the tunnel walls")
+            XCTAssertGreaterThan(Float(darkWall) / pixelCount, 0.36, "Hilbert Fly-Through at \(stamp)s lost its dark metal walls")
+            XCTAssertLessThan(Float(flooded) / pixelCount, 0.42, "Hilbert Fly-Through at \(stamp)s covered too much of the tunnel with glow")
             let chroma = abs(means.r - means.g) + abs(means.g - means.b) + abs(means.b - means.r)
             XCTAssertGreaterThan(chroma, 0.02, "Hilbert Fly-Through at \(stamp)s collapsed toward monochrome")
             XCTAssertTrue(means.r.isFinite && means.g.isFinite && means.b.isFinite, "Hilbert Fly-Through at \(stamp)s produced NaN")
