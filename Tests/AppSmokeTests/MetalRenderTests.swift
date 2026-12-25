@@ -31,7 +31,7 @@ final class MetalRenderTests: XCTestCase {
         XCTAssertGreaterThan(cyber.b, 0.08, "Cyber Cyan/Magenta lost the blue channel")
         XCTAssertFalse(cyber.r < 0.02 && cyber.b < 0.02 && cyber.g > 0.2, "Cyber Cyan/Magenta collapsed to monochrome green")
 
-        for scene in [SceneKind.liquidChrome, .fractalTunnel, .mengerCathedral, .truchetRotozoom, .ferrofluidOrb, .shockwaveTerrain, .laserRibbon, .cymaticMandala, .spectrumArena, .voronoiCrystal, .solarCore, .hyperbolicEscher, .cyberVault, .lSystemTree] {
+        for scene in [SceneKind.liquidChrome, .fractalTunnel, .mengerCathedral, .truchetRotozoom, .ferrofluidOrb, .shockwaveTerrain, .laserRibbon, .cymaticMandala, .spectrumArena, .voronoiCrystal, .solarCore, .hyperbolicEscher, .cyberVault, .hilbertFlythrough] {
             let means = render(renderer, palette: .amigaNeon, frames: 3, scene: scene)
             XCTAssertGreaterThan(means.r + means.g + means.b, 0.04, "\(scene.title) rendered a blank frame")
             XCTAssertGreaterThan(max(means.r, means.g, means.b), 0.03, "\(scene.title) lost visible color")
@@ -259,7 +259,7 @@ final class MetalRenderTests: XCTestCase {
         XCTAssertGreaterThan(meanAbsDelta(early, later), Float(0.004), "L-System did not animate between 0s and 15s")
     }
 
-    func testLSystemTreeStaysCenteredLitAndVisibleAcrossLongPlayback() throws {
+    func testHilbertFlythroughStaysLitAndVisibleAcrossLongPlayback() throws {
         guard MTLCreateSystemDefaultDevice() != nil else {
             throw XCTSkip("Metal device unavailable")
         }
@@ -268,9 +268,9 @@ final class MetalRenderTests: XCTestCase {
         }
 
         var preset = VisualizerPreset.default
-        preset.scene.scene = .lSystemTree
+        preset.scene.scene = .hilbertFlythrough
         preset.glitch.feedback = 0.10
-        preset.audioRoutes = VisualizerPreset.recommendedGroove(for: .lSystemTree)
+        preset.audioRoutes = VisualizerPreset.recommendedGroove(for: .hilbertFlythrough)
         let audio = BandLevels(sub: 0.55, bass: 0.72, mid: 0.48, highMid: 0.36, air: 0.22, onset: 0.4, rms: 0.6)
         let width = 96
         let height = 54
@@ -284,7 +284,7 @@ final class MetalRenderTests: XCTestCase {
                 preset: preset,
                 audio: audio
             )
-            XCTAssertEqual(pixels.count, width * height * 4, "L-System Tree frame at \(stamp)s was empty")
+            XCTAssertEqual(pixels.count, width * height * 4, "Hilbert Fly-Through frame at \(stamp)s was empty")
             let means = means(from: pixels)
             let luma = 0.2126 * means.r + 0.7152 * means.g + 0.0722 * means.b
             var lit = 0
@@ -310,21 +310,21 @@ final class MetalRenderTests: XCTestCase {
             let litFraction = Float(lit) / Float(max(width * height, 1))
             let halfPixels = Float(max(half * height, 1))
             let centerPixels = Float(max((cx1 - cx0) * (cy1 - cy0), 1))
-            XCTAssertGreaterThan(luma, 0.035, "L-System Tree at \(stamp)s went dark")
-            XCTAssertGreaterThan(means.r + means.g + means.b, 0.09, "L-System Tree at \(stamp)s was too dim")
-            XCTAssertGreaterThan(litFraction, 0.05, "L-System Tree at \(stamp)s lost its visible branches")
-            XCTAssertGreaterThan(Float(centerLit) / centerPixels, 0.08, "L-System Tree at \(stamp)s left the frame uncentered")
-            XCTAssertGreaterThan(Float(leftLit) / halfPixels, 0.03, "L-System Tree at \(stamp)s left the left half empty")
-            XCTAssertGreaterThan(Float(rightLit) / halfPixels, 0.03, "L-System Tree at \(stamp)s left the right half empty")
+            XCTAssertGreaterThan(luma, 0.035, "Hilbert Fly-Through at \(stamp)s went dark")
+            XCTAssertGreaterThan(means.r + means.g + means.b, 0.09, "Hilbert Fly-Through at \(stamp)s was too dim")
+            XCTAssertGreaterThan(litFraction, 0.08, "Hilbert Fly-Through at \(stamp)s lost its tunnel walls")
+            XCTAssertGreaterThan(Float(centerLit) / centerPixels, 0.08, "Hilbert Fly-Through at \(stamp)s left the frame uncentered")
+            XCTAssertGreaterThan(Float(leftLit) / halfPixels, 0.04, "Hilbert Fly-Through at \(stamp)s left the left half empty")
+            XCTAssertGreaterThan(Float(rightLit) / halfPixels, 0.04, "Hilbert Fly-Through at \(stamp)s left the right half empty")
             let chroma = abs(means.r - means.g) + abs(means.g - means.b) + abs(means.b - means.r)
-            XCTAssertGreaterThan(chroma, 0.02, "L-System Tree at \(stamp)s collapsed toward monochrome")
-            XCTAssertTrue(means.r.isFinite && means.g.isFinite && means.b.isFinite, "L-System Tree at \(stamp)s produced NaN")
+            XCTAssertGreaterThan(chroma, 0.02, "Hilbert Fly-Through at \(stamp)s collapsed toward monochrome")
+            XCTAssertTrue(means.r.isFinite && means.g.isFinite && means.b.isFinite, "Hilbert Fly-Through at \(stamp)s produced NaN")
             frames[stamp] = pixels
         }
 
         let early = frames[0] ?? []
         let later = frames[15] ?? []
-        XCTAssertGreaterThan(meanAbsDelta(early, later), Float(0.004), "L-System Tree did not animate between 0s and 15s")
+        XCTAssertGreaterThan(meanAbsDelta(early, later), Float(0.004), "Hilbert Fly-Through did not animate between 0s and 15s")
     }
 
     func testShockwaveTerrainPumpsWithBassAndDrumHits() throws {

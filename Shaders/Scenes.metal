@@ -240,265 +240,92 @@ float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
     return sanitizeRGB(col);
 }
 
-// MARK: - Standalone L-System Tree (no kaleidoscope)
+// MARK: - Hilbert Torus Fly-Through
 
-float3 lsystemTreeSide(float3 dir) {
-    float3 up = abs(dir.y) < 0.92 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
-    return safeNormalize(cross(dir, up), float3(1.0, 0.0, 0.0));
-}
-
-float3 lsystemTreeChildDirCS(float3 dir, float3 side, float azC, float azS, float tiltC, float tiltS) {
-    float3 bitangent = safeNormalize(cross(dir, side), float3(0.0, 0.0, 1.0));
-    float3 axis = safeNormalize(azC * side + azS * bitangent, side);
-    return safeNormalize(dir * tiltC + axis * tiltS, dir);
-}
-
-float lsystemTreeSegLen(int gen) {
-    if (gen <= 1) return 0.78;
-    if (gen == 2) return 0.58;
-    if (gen == 3) return 0.44;
-    if (gen == 4) return 0.34;
-    return 0.26;
-}
-
-float lsystemTreeReach(int gen) {
-    float reach = 0.08;
-    for (int g = gen + 1; g <= 5; g++) {
-        reach += lsystemTreeSegLen(g);
-    }
-    return reach;
-}
-
-void lsystemTreeConsider(thread float &d, thread float &trap, float cone, float gen) {
-    if (cone < d) {
-        d = cone;
-        trap = gen;
-    }
-}
-
-struct LSystemTreeCache {
-    float growth;
-    float swayC;
-    float swayS;
-    float grow[6];
-    float len[6];
-    float tiltC[6];
-    float tiltS[6];
-    float azC[18];
-    float azS[18];
-    float budR;
-};
-
-LSystemTreeCache makeLSystemTreeCache(constant SceneUniforms &u) {
-    LSystemTreeCache cache;
-    float bloom = 0.5 + 0.5 * cos(uTime(u) * 1.25663706);
-    float level = mix(2.2, 5.8, bloom);
-    level += 0.28 * clamp(uAudioBass(u), 0.0, 1.0) + 0.34 * clamp(uDrumPulse(u), 0.0, 1.0);
-    cache.growth = clamp(level, 2.2, 5.8);
-    float sway = 0.028 * sin(uCameraPhase(u) * 0.9);
-    cache.swayC = cos(sway);
-    cache.swayS = sin(sway);
-    float twist = lsystemWrap(uTwist(u));
-    cache.grow[0] = 1.0;
-    cache.len[0] = 1.05;
-    cache.tiltC[0] = 1.0;
-    cache.tiltS[0] = 0.0;
-    for (int g = 1; g <= 5; g++) {
-        cache.grow[g] = clamp(cache.growth - float(g), 0.0, 1.0);
-        cache.len[g] = max(lsystemTreeSegLen(g) * cache.grow[g], 0.02);
-        float tilt = 0.52 + 0.016 * float(g);
-        cache.tiltC[g] = cos(tilt);
-        cache.tiltS[g] = sin(tilt);
-        for (int child = 0; child < 3; child++) {
-            float az = float(child) * 2.0943951 + twist * 0.42 + 0.19 * float(g);
-            cache.azC[g * 3 + child] = cos(az);
-            cache.azS[g * 3 + child] = sin(az);
-        }
-    }
-    cache.budR = mix(0.022, 0.034, clamp((cache.growth - 4.6) / 1.2, 0.0, 1.0));
-    return cache;
-}
-
-float lsystemTreeDE(float3 p, thread LSystemTreeCache &cache, thread float &trap) {
-    p.xz = rotCS(p.xz, cache.swayC, cache.swayS);
-
-    float bound = length(p - float3(0.0, 0.2, 0.0)) - 2.6;
-    if (bound > 0.12) {
-        trap = 0.0;
-        return bound;
-    }
-
+float hilbertFlyChannel(float2 uv, constant SceneUniforms &u) {
+    float2 p = uv;
     float d = 1e5;
-    trap = 0.0;
-    float3 trunkA = float3(0.0, -1.35, 0.0);
-    float3 trunkDir = float3(0.0, 1.0, 0.0);
-    float3 trunkB = trunkA + trunkDir * cache.len[0];
-    lsystemTreeConsider(d, trap, sdRoundCone(p, trunkA, trunkB, 0.13, 0.08), 0.0);
-
-    for (int i = 0; i < 3; i++) {
-        if (cache.grow[1] < 0.001) break;
-        float3 dir1 = lsystemTreeChildDirCS(trunkDir, float3(1.0, 0.0, 0.0), cache.azC[3 + i], cache.azS[3 + i], cache.tiltC[1], cache.tiltS[1]);
-        float3 a1 = trunkB;
-        float3 b1 = a1 + dir1 * cache.len[1];
-        float r11 = 0.08;
-        float r12 = max(r11 * 0.64, 0.022);
-        if (length(p - a1) - cache.len[1] - r11 < d + 0.04) {
-            lsystemTreeConsider(d, trap, sdRoundCone(p, a1, b1, r11, r12), 1.0);
-        }
-        if (cache.grow[1] < 0.985 || length(p - b1) - lsystemTreeReach(1) > d + 0.08) continue;
-        float3 side1 = lsystemTreeSide(dir1);
-
-        for (int j = 0; j < 3; j++) {
-            if (cache.grow[2] < 0.001) break;
-            float3 dir2 = lsystemTreeChildDirCS(dir1, side1, cache.azC[6 + j], cache.azS[6 + j], cache.tiltC[2], cache.tiltS[2]);
-            float3 a2 = b1;
-            float3 b2 = a2 + dir2 * cache.len[2];
-            float r21 = max(r12, 0.020);
-            float r22 = max(r21 * 0.64, 0.022);
-            if (length(p - a2) - cache.len[2] - r21 < d + 0.04) {
-                lsystemTreeConsider(d, trap, sdRoundCone(p, a2, b2, r21, r22), 2.0);
-            }
-            if (cache.grow[2] < 0.985 || length(p - b2) - lsystemTreeReach(2) > d + 0.08) continue;
-            float3 side2 = lsystemTreeSide(dir2);
-
-            for (int k = 0; k < 3; k++) {
-                if (cache.grow[3] < 0.001) break;
-                float3 dir3 = lsystemTreeChildDirCS(dir2, side2, cache.azC[9 + k], cache.azS[9 + k], cache.tiltC[3], cache.tiltS[3]);
-                float3 a3 = b2;
-                float3 b3 = a3 + dir3 * cache.len[3];
-                float r31 = max(r22, 0.020);
-                float r32 = max(r31 * 0.64, 0.022);
-                if (length(p - a3) - cache.len[3] - r31 < d + 0.04) {
-                    lsystemTreeConsider(d, trap, sdRoundCone(p, a3, b3, r31, r32), 3.0);
-                }
-                if (cache.grow[3] < 0.985 || length(p - b3) - lsystemTreeReach(3) > d + 0.08) continue;
-                float3 side3 = lsystemTreeSide(dir3);
-
-                for (int m = 0; m < 3; m++) {
-                    if (cache.grow[4] < 0.001) break;
-                    float3 dir4 = lsystemTreeChildDirCS(dir3, side3, cache.azC[12 + m], cache.azS[12 + m], cache.tiltC[4], cache.tiltS[4]);
-                    float3 a4 = b3;
-                    float3 b4 = a4 + dir4 * cache.len[4];
-                    float r41 = max(r32, 0.020);
-                    float r42 = max(r41 * 0.64, 0.022);
-                    if (length(p - a4) - cache.len[4] - r41 < d + 0.04) {
-                        lsystemTreeConsider(d, trap, sdRoundCone(p, a4, b4, r41, r42), 4.0);
-                    }
-                    if (cache.growth > 4.6) {
-                        lsystemTreeConsider(d, trap, length(p - b4) - cache.budR, 5.0);
-                    }
-                    if (cache.grow[4] < 0.985 || length(p - b4) - lsystemTreeReach(4) > d + 0.08) continue;
-                    float3 side4 = lsystemTreeSide(dir4);
-
-                    for (int n = 0; n < 3; n++) {
-                        if (cache.grow[5] < 0.001) break;
-                        float3 dir5 = lsystemTreeChildDirCS(dir4, side4, cache.azC[15 + n], cache.azS[15 + n], cache.tiltC[5], cache.tiltS[5]);
-                        float3 a5 = b4;
-                        float3 b5 = a5 + dir5 * cache.len[5];
-                        float r51 = max(r42, 0.020);
-                        float r52 = max(r51 * 0.64, 0.022);
-                        if (length(p - a5) - cache.len[5] - r51 < d + 0.04) {
-                            lsystemTreeConsider(d, trap, sdRoundCone(p, a5, b5, r51, r52), 5.0);
-                        }
-                        if (cache.grow[5] > 0.45 && cache.growth > 4.8) {
-                            lsystemTreeConsider(d, trap, length(p - b5) - cache.budR, 5.0);
-                        }
-                    }
-                }
-            }
-        }
+    float scale = 1.0;
+    float twist = uTwist(u) * 0.35 + uCameraPhase(u) * 0.08;
+    for (int i = 0; i < 4; i++) {
+        float2 cell = floor(p);
+        float2 f = fract(p) - 0.5;
+        float h = hash21(cell + float(i) * 3.1);
+        if (h > 0.5) f.x = -f.x;
+        f = rot(f, twist * (0.15 + 0.05 * float(i)));
+        float path = min(abs(f.x), abs(f.y + 0.12 * (h - 0.5)));
+        float elbow = abs(length(f - float2(sign(f.x) * 0.5, sign(f.y) * 0.5)) - 0.5);
+        d = min(d, min(path, elbow) / scale);
+        p = p * 2.0 + float2(0.5, 0.25);
+        scale *= 2.0;
     }
     return d;
 }
 
-float3 tetraNormalLSystemTree(float3 p, thread LSystemTreeCache &cache) {
-    float e = 0.0024;
+float hilbertFlyDE(float3 p, constant SceneUniforms &u, thread float &trap) {
+    float majorR = 1.35;
+    float bass = clamp(uAudioBass(u), 0.0, 1.0);
+    float drum = clamp(uDrumPulse(u), 0.0, 1.0);
+    float minorR = 0.50 * (1.0 + 0.05 * bass * uModPulse(u) + 0.04 * drum);
+    float radial = length(p.xz);
+    float tor = atan2(p.z, p.x);
+    float pol = atan2(p.y, radial - majorR);
+    float2 uv = float2(tor * 1.7 + uCameraPhase(u) * 0.35, pol * 1.2);
+    float channel = hilbertFlyChannel(uv, u);
+    trap = channel;
+    float tube = length(float2(radial - majorR, p.y));
+    float carved = minorR - tube;
+    carved -= 0.045 * smoothstep(0.05, 0.0, channel) * (0.75 + 0.45 * drum);
+    return carved;
+}
+
+float3 tetraNormalHilbertFly(float3 p, constant SceneUniforms &u) {
+    float e = 0.0020;
     float2 k = float2(1.0, -1.0);
     float dummy;
     float3 n =
-        k.xyy * lsystemTreeDE(p + k.xyy * e, cache, dummy) +
-        k.yyx * lsystemTreeDE(p + k.yyx * e, cache, dummy) +
-        k.yxy * lsystemTreeDE(p + k.yxy * e, cache, dummy) +
-        k.xxx * lsystemTreeDE(p + k.xxx * e, cache, dummy);
+        k.xyy * hilbertFlyDE(p + k.xyy * e, u, dummy) +
+        k.yyx * hilbertFlyDE(p + k.yyx * e, u, dummy) +
+        k.yxy * hilbertFlyDE(p + k.yxy * e, u, dummy) +
+        k.xxx * hilbertFlyDE(p + k.xxx * e, u, dummy);
     return safeNormalize(n, float3(0.0, 1.0, 0.0));
 }
 
-float3 shadeLSystemTreeGround(float3 p, float3 rd, constant SceneUniforms &u) {
-    float3 n = float3(0.0, 1.0, 0.0);
-    float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.4);
-    float radial = length(p.xz);
-    float glow = exp(-1.8 * radial);
-    float mirror = 0.5 + 0.5 * sin(p.x * 3.4 + p.z * 2.6 + uCameraPhase(u) * 0.4);
-    float3 col = pal(0.10, u) * 0.16;
-    col += pal(0.28, u) * glow * 0.46;
-    col += pal(0.52 + 0.20 * mirror, u) * fres * 0.34;
-    col += pal(0.76, u) * glow * fres * 0.20;
-    return col;
-}
-
-float3 renderLSystemTree(float3 ro, float3 rd, constant SceneUniforms &u) {
-    LSystemTreeCache cache = makeLSystemTreeCache(u);
-    float skyT = clamp(rd.y * 0.55 + 0.42, 0.0, 1.0);
-    float3 sky = mix(pal(0.12, u) * 0.18, pal(0.58, u) * 0.28, skyT);
-    sky += pal(0.78, u) * exp(-16.0 * abs(rd.y + 0.02)) * 0.16;
-    float3 col = sky;
-
-    float tGround = 1e5;
-    bool hitGround = false;
-    if (rd.y < -1e-4) {
-        float tg = (-1.38 - ro.y) / rd.y;
-        if (tg > 0.02 && tg < 14.0) {
-            tGround = tg;
-            hitGround = true;
+float3 renderHilbertFlythrough(float3 ro, float3 rd, constant SceneUniforms &u) {
+    float t = 0.02;
+    float trap = 0.0;
+    float hitTrap = 0.0;
+    bool hit = false;
+    float3 p = ro;
+    for (int i = 0; i < 48; i++) {
+        p = ro + rd * t;
+        float d = hilbertFlyDE(p, u, trap);
+        if (d < 0.0014 * (1.0 + t * 0.25)) {
+            hit = true;
+            hitTrap = trap;
+            break;
         }
+        t += clamp(d * 0.72, 0.0035, 0.18);
+        if (t > 8.5) break;
     }
-
-    float tNear = 0.0;
-    float tFar = 0.0;
-    bool hitSphere = intersectSphere(ro, rd, float3(0.0, 0.2, 0.0), 2.6, tNear, tFar);
-    bool hitTree = false;
-    float hitGen = 0.0;
-    float tTree = 1e5;
-    float3 pTree = ro;
-    if (hitSphere) {
-        float t = max(0.02, tNear);
-        float tStop = min(tFar, 12.0);
-        float trap = 0.0;
-        for (int i = 0; i < 40; i++) {
-            float3 p = ro + rd * t;
-            float d = lsystemTreeDE(p, cache, trap);
-            float eps = 0.004 * (1.0 + t * 0.4);
-            if (d < eps) {
-                hitTree = true;
-                hitGen = trap;
-                tTree = t;
-                pTree = p;
-                break;
-            }
-            t += max(d * 0.80, eps);
-            if (t > tStop) break;
-        }
+    float3 col = pal(0.08, u) * 0.04;
+    if (hit) {
+        float3 n = tetraNormalHilbertFly(p, u);
+        float3 light = safeNormalize(float3(0.15, 0.55, 0.35) - rd * 0.15, float3(0.0, 1.0, 0.0));
+        float3 halfV = safeNormalize(light - rd, float3(0.0, 1.0, 0.0));
+        float ndl = clamp(dot(n, light), 0.0, 1.0);
+        float spec = pow(max(dot(n, halfV), 1e-5), 42.0);
+        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.2);
+        float trace = smoothstep(0.055, 0.0, hitTrap);
+        float cycle = uPalettePhase(u) + uCameraPhase(u) * 0.12 + hitTrap * 8.0;
+        float pulse = 0.55 + 0.45 * sin(cycle * 6.2831853 + uDrumPulse(u) * 2.0);
+        col = pal(0.16 + 0.18 * ndl + cycle * 0.08, u) * (0.16 + 0.62 * ndl);
+        col += pal(0.48 + 0.35 * pulse, u) * trace * (1.15 + 0.55 * pulse + 0.35 * uGlow(u));
+        col += pal(0.82, u) * spec * 0.55;
+        col += pal(0.70 + 0.15 * uAudioMid(u), u) * fres * 0.42;
     }
-
-    if (hitTree && (!hitGround || tTree <= tGround + 0.01)) {
-        float3 n = tetraNormalLSystemTree(pTree, cache);
-        float3 key = safeNormalize(float3(0.38, 0.84, -0.30), float3(0.0, 1.0, 0.0));
-        float3 rimL = safeNormalize(float3(-0.55, 0.22, 0.62), float3(0.0, 1.0, 0.0));
-        float3 halfV = safeNormalize(key - rd, float3(0.0, 1.0, 0.0));
-        float ndl = clamp(dot(n, key), 0.0, 1.0);
-        float rim = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.1);
-        float spec = pow(max(dot(n, halfV), 1e-5), 34.0);
-        float heightT = clamp((pTree.y + 1.35) / 2.80, 0.0, 1.0);
-        float hue = clamp(0.03 + 0.90 * heightT + hitGen * 0.04, 0.02, 0.98);
-        float tip = smoothstep(3.6, 5.0, hitGen);
-        col = pal(hue, u) * (0.46 + 0.82 * ndl);
-        col += pal(clamp(hue + 0.12, 0.0, 1.0), u) * spec * 0.42;
-        col += pal(clamp(hue + 0.22, 0.0, 1.0), u) * rim * 0.58;
-        col += pal(0.96, u) * tip * (0.78 + 0.32 * uDrumPulse(u) + 0.22 * uGlow(u));
-        col += pal(clamp(hue + 0.32, 0.0, 1.0), u) * clamp(dot(n, rimL), 0.0, 1.0) * 0.20;
-    } else if (hitGround) {
-        col = shadeLSystemTreeGround(ro + rd * tGround, rd, u);
-    }
+    float fog = 1.0 - exp(-0.22 * t);
+    col = mix(col, pal(0.12 + uPalettePhase(u) * 0.05, u) * 0.10, fog);
     return sanitizeRGB(col);
 }
 
@@ -986,21 +813,42 @@ float ferroSpikeAmp(constant SceneUniforms &u) {
     return mix(0.42, 0.95, drive);
 }
 
+float3 ferroRotate(float3 p, constant SceneUniforms &u) {
+    float t = uCameraPhase(u);
+    p.yz = rot(p.yz, t * 0.11);
+    p.xz = rot(p.xz, t * 0.17);
+    p.xy = rot(p.xy, t * 0.07);
+    return p;
+}
+
+float ferroSpikeBand(int i, constant SceneUniforms &u) {
+    float x = float(i) / 23.0 * 15.0;
+    int i0 = int(floor(x));
+    int i1 = min(i0 + 1, 15);
+    float f = x - float(i0);
+    return mix(uSpectrum(u, i0), uSpectrum(u, i1), f);
+}
+
 float ferrofluidDE(float3 p, constant SceneUniforms &u, thread float &trap) {
-    float3 q = p;
-    q.xz = rot(q.xz, uCameraPhase(u) * 0.15);
+    float3 q = ferroRotate(p, u);
     float r = length(q);
     float3 n = safeNormalize(q, float3(0.0, 1.0, 0.0));
     float spikes = 0.0;
+    float bandGlow = 0.0;
     for (int i = 0; i < 24; i++) {
         float c = clamp(dot(n, ferroDirection(i)), -1.0, 1.0);
         float theta = acos(c);
         float tip = max(0.0, 1.0 - theta / 0.34);
-        spikes = max(spikes, tip * tip);
+        float band = ferroSpikeBand(i, u);
+        float local = tip * tip * (0.28 + 0.72 * band);
+        if (local > spikes) {
+            spikes = local;
+            bandGlow = band;
+        }
     }
     float core = 0.62 + 0.28 * uFerroCore(u);
     float radius = core + ferroSpikeAmp(u) * spikes;
-    trap = spikes;
+    trap = clamp(spikes + bandGlow * 0.15, 0.0, 1.0);
     // Radial displacement is not Euclidean; Lipschitz scale keeps sharp tips from being skipped.
     return (r - radius) * 0.24;
 }
@@ -1050,7 +898,7 @@ float3 renderFerrofluid(float3 ro, float3 rd, constant SceneUniforms &u) {
         float spec = pow(max(dot(n, halfV), 1e-5), 48.0);
         float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.1);
         float ridge = clamp(trap, 0.0, 1.0);
-        float3 tint = pal(0.48 + ridge * 0.22 + pulse * 0.18, u);
+        float3 tint = pal(0.42 + ridge * 0.28 + pulse * 0.18 + uPalettePhase(u) * 0.04, u);
         float3 metal = mix(float3(0.055, 0.06, 0.075), tint * 0.22, 0.35 + 0.45 * pulse) * (0.42 + 0.7 * ndl + 0.28 * fillN);
         col = metal;
         col += tint * fres * (0.95 + 0.85 * pulse);
@@ -1664,10 +1512,11 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
         ro = float3(sin(ang) * 2.8, 0.2 * sin(fly * 0.2), cos(ang) * 2.8);
         ta = float3(0.0);
     } else if (scene == 19) {
-        float3 focus = float3(0.0, 0.1, 0.0);
-        float ang = fly * 0.14;
-        ta = focus;
-        ro = focus + float3(sin(ang) * 3.8, 0.04 * sin(fly * 0.21), -cos(ang) * 3.8);
+        float ang = fly * 0.48;
+        float majorR = 1.35;
+        ro = float3(cos(ang) * majorR, 0.035 * sin(fly * 0.9), sin(ang) * majorR);
+        float3 tangent = float3(-sin(ang), 0.02 * cos(fly * 0.7), cos(ang));
+        ta = ro + tangent * 1.15;
     } else {
         ro = float3(sin(fly * 0.12) * 0.5, cos(fly * 0.1) * 0.4, -2.8 + 0.2 * sin(fly * 0.07));
         ta = float3(0.0, 0.0, 0.4);
@@ -1681,7 +1530,7 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     if (scene == 11) zoom = 1.15;
     if (scene == 14) zoom = 1.05;
     if (scene == 16) zoom = 1.22;
-    if (scene == 19) zoom = 1.52;
+    if (scene == 19) zoom = 1.18;
     float2 sampleUV = uv;
     if (scene == 1) {
         float warp = clamp(uWarp(u), 0.0, 1.0);
@@ -1703,7 +1552,7 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
     if (scene == 11) return renderTerrain(ro, rd, u);
     if (scene == 14) return renderArena(ro, rd, u);
     if (scene == 16) return renderSolarCore(ro, rd, u);
-    if (scene == 19) return renderLSystemTree(ro, rd, u);
+    if (scene == 19) return renderHilbertFlythrough(ro, rd, u);
     return renderApollonian(ro, rd, u);
 }
 

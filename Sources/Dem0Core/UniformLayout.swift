@@ -30,6 +30,14 @@ public struct SceneUniforms {
     public var row9: SIMD4<Float>
     /// ferrofluidSpikePulse, ferrofluidCorePulse, pad, pad
     public var row10: SIMD4<Float>
+    /// spectrum bands 0-3
+    public var row11: SIMD4<Float>
+    /// spectrum bands 4-7
+    public var row12: SIMD4<Float>
+    /// spectrum bands 8-11
+    public var row13: SIMD4<Float>
+    /// spectrum bands 12-15
+    public var row14: SIMD4<Float>
 
     public init(
         palA: SIMD4<Float> = .zero,
@@ -46,7 +54,11 @@ public struct SceneUniforms {
         row7: SIMD4<Float> = .zero,
         row8: SIMD4<Float> = .zero,
         row9: SIMD4<Float> = .zero,
-        row10: SIMD4<Float> = .zero
+        row10: SIMD4<Float> = .zero,
+        row11: SIMD4<Float> = .zero,
+        row12: SIMD4<Float> = .zero,
+        row13: SIMD4<Float> = .zero,
+        row14: SIMD4<Float> = .zero
     ) {
         self.palA = palA
         self.palB = palB
@@ -63,6 +75,10 @@ public struct SceneUniforms {
         self.row8 = row8
         self.row9 = row9
         self.row10 = row10
+        self.row11 = row11
+        self.row12 = row12
+        self.row13 = row13
+        self.row14 = row14
     }
 
     public static func make(
@@ -101,7 +117,11 @@ public struct SceneUniforms {
             row7: SIMD4(m.pulsateZoom, m.paletteCycle, m.glow, phases.cameraPhase),
             row8: SIMD4(phases.palettePhase, blend.blend, Float(blend.outgoing.rawValue), 0),
             row9: SIMD4(drums.pulse, drums.waveAge0, drums.waveAge1, drums.waveAge2),
-            row10: SIMD4(s.ferrofluidSpikePulse, s.ferrofluidCorePulse, 0, 0)
+            row10: SIMD4(s.ferrofluidSpikePulse, s.ferrofluidCorePulse, 0, 0),
+            row11: SIMD4(audio.spectrum[0], audio.spectrum[1], audio.spectrum[2], audio.spectrum[3]),
+            row12: SIMD4(audio.spectrum[4], audio.spectrum[5], audio.spectrum[6], audio.spectrum[7]),
+            row13: SIMD4(audio.spectrum[8], audio.spectrum[9], audio.spectrum[10], audio.spectrum[11]),
+            row14: SIMD4(audio.spectrum[12], audio.spectrum[13], audio.spectrum[14], audio.spectrum[15])
         )
     }
 }
@@ -159,13 +179,14 @@ public struct PostUniforms {
 }
 
 public enum UniformLayout {
-    public static let sceneSize = 240
+    public static let sceneSize = 304
     public static let postSize = 96
 
     public static let sceneOffsets: [(String, Int)] = [
         ("palA", 0), ("palB", 16), ("palC", 32), ("palD", 48),
         ("row0", 64), ("row1", 80), ("row2", 96), ("row3", 112),
-        ("row4", 128), ("row5", 144),         ("row6", 160), ("row7", 176), ("row8", 192), ("row9", 208), ("row10", 224)
+        ("row4", 128), ("row5", 144),         ("row6", 160), ("row7", 176), ("row8", 192), ("row9", 208), ("row10", 224),
+        ("row11", 240), ("row12", 256), ("row13", 272), ("row14", 288)
     ]
 
     public static let postOffsets: [(String, Int)] = [

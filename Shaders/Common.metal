@@ -24,6 +24,10 @@ struct SceneUniforms {
     float4 row8; // palettePhase, crossfade, outgoingScene, pad
     float4 row9; // drumPulse, waveAge0, waveAge1, waveAge2
     float4 row10; // ferrofluidSpikePulse, ferrofluidCorePulse, pad, pad
+    float4 row11; // spectrum 0-3
+    float4 row12; // spectrum 4-7
+    float4 row13; // spectrum 8-11
+    float4 row14; // spectrum 12-15
 };
 
 struct PostUniforms {
@@ -96,6 +100,15 @@ static inline float uFerroSpikes(constant SceneUniforms &u) {
 static inline float uFerroCore(constant SceneUniforms &u) {
     float v = u.row10.y;
     return isfinite(v) ? clamp(v, 0.0, 1.0) : 0.50;
+}
+static inline float uSpectrum(constant SceneUniforms &u, int index) {
+    int i = clamp(index, 0, 15);
+    float4 row = u.row11;
+    if (i >= 12) row = u.row14;
+    else if (i >= 8) row = u.row13;
+    else if (i >= 4) row = u.row12;
+    float v = row[i & 3];
+    return isfinite(v) ? clamp(v, 0.0, 1.0) : 0.0;
 }
 
 static inline float2 pResolution(constant PostUniforms &u) { return u.row0.xy; }

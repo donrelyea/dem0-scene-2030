@@ -20,7 +20,7 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
     case solarCore
     case hyperbolicEscher
     case cyberVault
-    case lSystemTree
+    case hilbertFlythrough
 
     public var id: Int { rawValue }
 
@@ -45,7 +45,7 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
         case .solarCore: return "Solar Flare Plasma Core"
         case .hyperbolicEscher: return "Hyperbolic Escher Kaleidoscope"
         case .cyberVault: return "Cyber Rain Vault"
-        case .lSystemTree: return "L-System Tree"
+        case .hilbertFlythrough: return "Hilbert Torus Fly-Through"
         }
     }
 
@@ -70,7 +70,7 @@ public enum SceneKind: Int, CaseIterable, Codable, Sendable, Identifiable {
         case .solarCore: return "SOLAR"
         case .hyperbolicEscher: return "ESCHER"
         case .cyberVault: return "VAULT"
-        case .lSystemTree: return "L-TREE"
+        case .hilbertFlythrough: return "HILBERT-FLY"
         }
     }
 }
@@ -458,11 +458,11 @@ public struct VisualizerPreset: Equatable, Codable, Sendable {
                 ParameterRoute(source: .drumPulse, target: .twist, amount: 0.8, minValue: 0.15, maxValue: 1.0, attackMs: 20, releaseMs: 220),
                 ParameterRoute(source: .mid, target: .palettePhaseOffset, amount: 0.65, minValue: 0.0, maxValue: 1.0, attackMs: 60, releaseMs: 400)
             ]
-        case .lSystemTree:
+        case .hilbertFlythrough:
             return [
                 ParameterRoute(source: .bass, target: .pulsateZoom, amount: 0.8, minValue: 0.25, maxValue: 1.0, attackMs: 40, releaseMs: 280),
                 ParameterRoute(source: .drumPulse, target: .twist, amount: 0.75, minValue: 0.15, maxValue: 1.0, attackMs: 20, releaseMs: 220),
-                ParameterRoute(source: .mid, target: .palettePhaseOffset, amount: 0.7, minValue: 0.0, maxValue: 1.0, attackMs: 60, releaseMs: 400),
+                ParameterRoute(source: .mid, target: .palettePhaseOffset, amount: 0.75, minValue: 0.0, maxValue: 1.0, attackMs: 55, releaseMs: 360),
                 ParameterRoute(source: .highMid, target: .glow, amount: 0.7, minValue: 0.35, maxValue: 1.0, attackMs: 30, releaseMs: 240)
             ]
         case .shockwaveTerrain:

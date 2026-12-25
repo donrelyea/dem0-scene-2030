@@ -59,6 +59,10 @@ final class AudioAnalyzerTests: XCTestCase {
         }
         XCTAssertGreaterThan(last.bass + last.sub, last.air)
         XCTAssertGreaterThan(last.bass, last.highMid)
+        XCTAssertEqual(last.spectrum.count, BandLevels.spectrumBandCount)
+        let lowSpectrum = last.spectrum.prefix(4).reduce(0, +)
+        let highSpectrum = last.spectrum.suffix(4).reduce(0, +)
+        XCTAssertGreaterThan(lowSpectrum, highSpectrum, "Bass-heavy audio should light the low spectrum bands")
     }
 
     func testSyntheticDemoStaysInRange() {
