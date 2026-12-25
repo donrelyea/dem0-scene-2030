@@ -242,40 +242,47 @@ float3 renderLSystem(float3 ro, float3 rd, constant SceneUniforms &u) {
 
 // MARK: - Hilbert Torus Fly-Through
 
-float hilbertFlyChannel(float2 uv, constant SceneUniforms &u) {
+float hilbertFlyOctave(float2 p, constant SceneUniforms &u, int octave) {
+    float2 cell = floor(p);
+    float2 f = fract(p) - 0.5;
+    float h = hash21(cell + float(octave) * 3.1);
+    if (h > 0.5) f.x = -f.x;
+    float twist = (uTwist(u) * 0.18 + uCameraPhase(u) * 0.04) * (0.08 + 0.03 * float(octave));
+    f = rot(f, twist);
+    float path = min(abs(f.x), abs(f.y));
+    float elbow = abs(length(f - float2(sign(f.x) * 0.5, sign(f.y) * 0.5)) - 0.5);
+    return min(path, elbow);
+}
+
+float hilbertFlyTrace(float2 uv, constant SceneUniforms &u, thread float &carve) {
     float2 p = uv;
-    float d = 1e5;
-    float scale = 1.0;
-    float twist = uTwist(u) * 0.22 + uCameraPhase(u) * 0.05;
-    for (int i = 0; i < 4; i++) {
-        float2 cell = floor(p);
-        float2 f = fract(p) - 0.5;
-        float h = hash21(cell + float(i) * 3.1);
-        if (h > 0.5) f.x = -f.x;
-        f = rot(f, twist * (0.08 + 0.03 * float(i)));
-        float path = min(abs(f.x), abs(f.y));
-        float elbow = abs(length(f - float2(sign(f.x) * 0.5, sign(f.y) * 0.5)) - 0.5);
-        d = min(d, min(path, elbow) / scale);
-        p = p * 2.0 + float2(0.5, 0.25);
-        scale *= 2.0;
-    }
-    return d;
+    float d0 = hilbertFlyOctave(p, u, 0);
+    p = p * 2.0 + float2(0.5, 0.25);
+    float d1 = hilbertFlyOctave(p, u, 1);
+    p = p * 2.0 + float2(0.5, 0.25);
+    float d2 = hilbertFlyOctave(p, u, 2);
+    float line0 = smoothstep(0.065, 0.015, d0);
+    float line1 = smoothstep(0.055, 0.012, d1) * 0.65;
+    float line2 = smoothstep(0.045, 0.010, d2) * 0.40;
+    carve = min(d0, min(d1, d2));
+    return clamp(max(line0, max(line1, line2)), 0.0, 1.0);
 }
 
 float hilbertFlyDE(float3 p, constant SceneUniforms &u, thread float &trap) {
-    float majorR = 1.35;
+    float majorR = 6.0;
     float bass = clamp(uAudioBass(u), 0.0, 1.0);
     float drum = clamp(uDrumPulse(u), 0.0, 1.0);
-    float minorR = 0.50 * (1.0 + 0.05 * bass * uModPulse(u) + 0.04 * drum);
+    float minorR = 1.05 * (1.0 + 0.04 * bass * uModPulse(u) + 0.03 * drum);
     float radial = length(p.xz);
     float tor = atan2(p.z, p.x);
     float pol = atan2(p.y, radial - majorR);
-    float2 uv = float2(tor * 2.4 + uCameraPhase(u) * 0.55, pol * 1.55);
-    float channel = hilbertFlyChannel(uv, u);
-    trap = channel;
+    float2 uv = float2(tor * 18.0 + uCameraPhase(u) * 0.85, pol * 2.0);
+    float carve = 0.0;
+    float trace = hilbertFlyTrace(uv, u, carve);
+    trap = trace;
     float tube = length(float2(radial - majorR, p.y));
     float carved = minorR - tube;
-    carved -= 0.018 * smoothstep(0.028, 0.0, channel) * (0.8 + 0.4 * drum);
+    carved -= 0.022 * trace * (0.8 + 0.4 * drum);
     return carved;
 }
 
@@ -297,38 +304,37 @@ float3 renderHilbertFlythrough(float3 ro, float3 rd, constant SceneUniforms &u) 
     float hitTrap = 0.0;
     bool hit = false;
     float3 p = ro;
-    for (int i = 0; i < 48; i++) {
+    for (int i = 0; i < 56; i++) {
         p = ro + rd * t;
         float d = hilbertFlyDE(p, u, trap);
-        if (d < 0.0014 * (1.0 + t * 0.25)) {
+        if (d < 0.0016 * (1.0 + t * 0.22)) {
             hit = true;
             hitTrap = trap;
             break;
         }
-        t += clamp(d * 0.72, 0.0035, 0.18);
-        if (t > 10.5) break;
+        t += clamp(d * 0.74, 0.004, 0.28);
+        if (t > 14.0) break;
     }
-    float3 fogCol = pal(0.06, u) * 0.035;
+    float3 fogCol = float3(0.01, 0.012, 0.025);
     float3 col = fogCol;
     if (hit) {
         float3 n = tetraNormalHilbertFly(p, u);
-        float3 light = safeNormalize(-rd + float3(0.0, 0.25, 0.0), float3(0.0, 1.0, 0.0));
+        float3 light = safeNormalize(-rd + float3(0.0, 0.22, 0.0), float3(0.0, 1.0, 0.0));
         float3 halfV = safeNormalize(light - rd, float3(0.0, 1.0, 0.0));
         float ndl = clamp(dot(n, light), 0.0, 1.0);
-        float spec = pow(max(dot(n, halfV), 1e-5), 48.0);
-        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.4);
-        float trace = smoothstep(0.032, 0.0, hitTrap);
-        float cycle = fract(uPalettePhase(u) + uCameraPhase(u) * 0.08 + p.x * 0.04 + p.z * 0.04);
+        float spec = pow(max(dot(n, halfV), 1e-5), 56.0);
+        float fres = pow(max(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 1e-5), 2.6);
+        float trace = clamp(hitTrap, 0.0, 1.0);
+        float cycle = fract(uPalettePhase(u) + uCameraPhase(u) * 0.10 + atan2(p.z, p.x) * 0.15);
         float pulse = 0.55 + 0.45 * sin(cycle * 6.2831853 + uDrumPulse(u) * 2.2 + uAudioMid(u));
-        float3 metal = pal(0.10 + 0.04 * ndl, u) * (0.06 + 0.10 * ndl);
-        col = metal;
-        col += pal(cycle, u) * trace * (0.95 + 0.55 * pulse + 0.25 * uGlow(u) + 0.35 * uDrumPulse(u));
-        col += pal(cycle + 0.18, u) * spec * 0.28;
-        col += pal(cycle + 0.32, u) * fres * 0.16;
+        col = pal(0.08, u) * (0.04 + 0.09 * ndl);
+        col += pal(cycle, u) * trace * (1.05 + 0.55 * pulse + 0.28 * uGlow(u) + 0.35 * uDrumPulse(u));
+        col += pal(cycle + 0.16, u) * spec * (0.22 + 0.18 * trace);
+        col += pal(cycle + 0.30, u) * fres * 0.12;
     }
-    float fog = 1.0 - exp(-0.20 * t);
-    float vanish = exp(-0.55 * t);
-    float3 vanishCol = fogCol + pal(0.62 + uPalettePhase(u) * 0.1, u) * (0.10 + 0.08 * uAudioBass(u)) * vanish;
+    float fog = 1.0 - exp(-0.16 * t);
+    float vanish = exp(-0.42 * t);
+    float3 vanishCol = fogCol + pal(0.62 + uPalettePhase(u) * 0.1, u) * (0.08 + 0.06 * uAudioBass(u)) * vanish;
     col = mix(col, vanishCol, fog);
     return sanitizeRGB(col);
 }
@@ -1518,11 +1524,12 @@ float3 renderSceneColor(int scene, float2 uv, constant SceneUniforms &u) {
         ro = float3(sin(ang) * 2.8, 0.2 * sin(fly * 0.2), cos(ang) * 2.8);
         ta = float3(0.0);
     } else if (scene == 19) {
-        float ang = fly * 0.42;
-        float majorR = 1.35;
-        float sway = 0.06 * sin(fly * 0.65);
-        ro = float3(cos(ang) * majorR, sway, sin(ang) * majorR);
-        float look = ang + 0.52;
+        float theta = uCameraPhase(u) * 0.22;
+        float majorR = 6.0;
+        float minorR = 1.05;
+        float sway = min(0.16 * minorR, 0.14) * sin(fly * 0.55);
+        ro = float3(cos(theta) * majorR, sway, sin(theta) * majorR);
+        float look = theta + 0.42;
         ta = float3(cos(look) * majorR, sway * 0.35, sin(look) * majorR);
     } else {
         ro = float3(sin(fly * 0.12) * 0.5, cos(fly * 0.1) * 0.4, -2.8 + 0.2 * sin(fly * 0.07));
